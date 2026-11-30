@@ -13,7 +13,6 @@ import {
   checkWeightLossAlert,
   compareBloodTestsChronologically,
   evaluatePhosphorusStatus,
-  getPhosphorusTarget,
   isPhosphorusOutOfTarget,
   PHOSPHORUS_STATUS_LABELS,
   evaluateStageHint,
@@ -33,7 +32,13 @@ import { useLocalTime } from '@/lib/use-local-time'
 import { toLocalDateString } from '@/lib/utils'
 
 import { deleteBloodTestAction } from './actions'
-import { KidneyMarkersChart, PhosphorusChart, WeightFluidChart } from './trend-charts'
+import {
+  KidneyMarkersChart,
+  KidneyMarkersLegend,
+  PhosphorusChart,
+  PhosphorusLimitLegend,
+  WeightFluidChart
+} from './trend-charts'
 
 function formatStageNumber(stage: CatProfile['irisStage']): string {
   return `第 ${stage.replace('STAGE_', '')} 期`
@@ -248,11 +253,7 @@ export function RecordsClient({
           {periodBloodTests.length > 0 ? (
             <>
               <KidneyMarkersChart tests={periodBloodTests} />
-              <p className="text-xs text-muted-foreground">
-                背景色帶只對應左軸的肌酸酐（IRIS 2026
-                貓的分期區間），SDMA（虛線）的分期切點不同，請勿對照色帶判讀。區間僅供參考，分期需由獸醫師判斷；BUN
-                請見下方清單。
-              </p>
+              <KidneyMarkersLegend tests={periodBloodTests} />
             </>
           ) : sortedBloodTests.length > 0 ? (
             <p className="text-sm text-muted-foreground">這段期間沒有血檢紀錄。</p>
@@ -272,13 +273,10 @@ export function RecordsClient({
           {periodBloodTests.length > 0 ? (
             <>
               <PhosphorusChart tests={periodBloodTests} irisStage={catProfile.irisStage} />
-              <p className="text-xs text-muted-foreground">
-                {`紅色虛線：目前設定的${formatStageNumber(catProfile.irisStage)}腎病控制目標上限 ${getPhosphorusTarget(catProfile.irisStage).max} mg/dL；灰色虛線：IRIS 建議的下限 ${getPhosphorusTarget(catProfile.irisStage).min} mg/dL。較早的檢驗若在不同分期時做的，紅色虛線不代表當時的目標。`}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                腎病控制目標依 IRIS 2026
-                治療建議與目前設定的分期，和血檢報告上的「檢驗室參考區間」不同：參考區間是一般健康貓的範圍，控制目標是腎貓的治療目標。
-              </p>
+              <PhosphorusLimitLegend
+                irisStage={catProfile.irisStage}
+                stageLabel={formatStageNumber(catProfile.irisStage)}
+              />
             </>
           ) : sortedBloodTests.length > 0 ? (
             <p className="text-sm text-muted-foreground">這段期間沒有血檢紀錄。</p>

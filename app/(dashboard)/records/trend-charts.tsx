@@ -67,13 +67,27 @@ function baseOptions(scales: NonNullable<ChartOptions<'line'>['scales']>): Chart
 
 // IRIS 貓的肌酸酐分期區間（mg/dL），切點與 evaluateStageHint 一致：
 // 小於下一期下限就算前一期（例如 2.85 歸第 2 期），來源見 docs/99-reference/iris.md
+// range 是圖例顯示用的 IRIS 原文區間（第 2 期寫 1.6–2.8，不是切點 2.9）。
+// 顏色拆成 rgb 與透明度：圖上色帶要淡，才不會蓋過資料線；圖例的小色塊同色相但較濃，否則縮小後看不出顏色
 const CREATININE_STAGE_BANDS = [
   // 綠 → 黃 → 橘 → 紅，相鄰兩期的顏色要拉得夠開，否則看不出分界
-  { label: '1期', from: 0, to: 1.6, color: 'rgba(85, 160, 110, 0.12)' },
-  { label: '2期', from: 1.6, to: 2.9, color: 'rgba(235, 200, 80, 0.20)' },
-  { label: '3期', from: 2.9, to: 5.0, color: 'rgba(230, 130, 60, 0.20)' },
-  { label: '4期', from: 5.0, to: Number.POSITIVE_INFINITY, color: 'rgba(200, 60, 50, 0.18)' }
+  { label: '1期', range: '< 1.6', from: 0, to: 1.6, rgb: '85, 160, 110', alpha: 0.12 },
+  { label: '2期', range: '1.6–2.8', from: 1.6, to: 2.9, rgb: '235, 200, 80', alpha: 0.2 },
+  { label: '3期', range: '2.9–5.0', from: 2.9, to: 5.0, rgb: '230, 130, 60', alpha: 0.2 },
+  {
+    label: '4期',
+    range: '> 5.0',
+    from: 5.0,
+    to: Number.POSITIVE_INFINITY,
+    rgb: '200, 60, 50',
+    alpha: 0.18
+  }
 ]
+
+const LEGEND_SWATCH_ALPHA = 0.55
+
+// SDMA 用虛線，提醒不要拿 SDMA 線去對肌酸酐的色帶；圖例共用同一組虛線樣式
+const SDMA_LINE_DASH = [6, 4] as const
 
 // 在資料線之前畫背景色帶，色帶左上角標示分期
 const creatinineBandsPlugin: Plugin<'line'> = {
@@ -88,7 +102,7 @@ const creatinineBandsPlugin: Plugin<'line'> = {
       if (band.from >= yScale.max) continue
       const top = yScale.getPixelForValue(Math.min(band.to, yScale.max))
       const bottom = yScale.getPixelForValue(Math.max(band.from, yScale.min))
-      ctx.fillStyle = band.color
+      ctx.fillStyle = `rgba(${band.rgb}, ${band.alpha})`
       ctx.fillRect(chartArea.left, top, chartArea.right - chartArea.left, bottom - top)
       if (bottom - top >= 14) {
         ctx.fillStyle = 'rgba(60, 60, 60, 0.55)'
@@ -102,11 +116,17 @@ const creatinineBandsPlugin: Plugin<'line'> = {
 }
 
 // 血磷上限虛線：畫成橫跨整個圖的水平線，只有一筆血檢時也看得到
-// 腎病控制目標的上下限虛線：上限依目前分期（紅色），下限 2.7 各期相同（灰色、間隔較密，與上限區分）
+// 腎病控制目標的上下限虛線：上限依目前分期（紅色長虛線），下限 2.7 各期相同（灰色短點線）。
+// 圖上的線與圖下方的圖例共用這組樣式，改一邊另一邊會跟著變，不會對不起來
+const PHOSPHORUS_LIMIT_LINE_STYLES = {
+  upper: { color: COLORS.limit, dash: [6, 4] },
+  lower: { color: COLORS.lowerLimit, dash: [2, 3] }
+} as const
+
 function phosphorusLimitPlugin(target: { min: number; max: number }): Plugin<'line'> {
   const lines = [
-    { value: target.max, color: COLORS.limit, dash: [6, 4] },
-    { value: target.min, color: COLORS.lowerLimit, dash: [2, 3] }
+    { value: target.max, ...PHOSPHORUS_LIMIT_LINE_STYLES.upper },
+    { value: target.min, ...PHOSPHORUS_LIMIT_LINE_STYLES.lower }
   ]
   return {
     id: 'phosphorusLimit',
@@ -119,7 +139,7 @@ function phosphorusLimitPlugin(target: { min: number; max: number }): Plugin<'li
         ctx.save()
         ctx.strokeStyle = line.color
         ctx.lineWidth = 1.5
-        ctx.setLineDash(line.dash)
+        ctx.setLineDash([...line.dash])
         ctx.beginPath()
         ctx.moveTo(chartArea.left, y)
         ctx.lineTo(chartArea.right, y)
@@ -210,7 +230,7 @@ export function KidneyMarkersChart({ tests }: { tests: BloodTest[] }) {
               backgroundColor: COLORS.sdma,
               // 虛線：背景色帶只對應左軸的肌酸酐，SDMA 的分期切點不同，
               // 用不同線型提醒不要拿 SDMA 線去對色帶
-              borderDash: [6, 4],
+              borderDash: [...SDMA_LINE_DASH],
               pointRadius: radius,
               tension: 0.2,
               spanGaps: true
@@ -292,5 +312,95 @@ export function PhosphorusChart({
         }
       })}
     />
+  )
+}
+
+// 圖例前面的小段線條，畫成和圖上一樣的顏色與虛線樣式：不必只靠顏色分辨（色弱也看得出長虛線／短點線）
+function LineSwatch({ color, dash }: { color: string; dash: readonly number[] }) {
+  return (
+    <svg width="28" height="8" viewBox="0 0 28 8" aria-hidden="true" className="shrink-0">
+      <line
+        x1="0"
+        y1="4"
+        x2="28"
+        y2="4"
+        stroke={color}
+        strokeWidth="2"
+        strokeDasharray={dash.join(' ')}
+      />
+    </svg>
+  )
+}
+
+// 血磷圖下方的圖例：一條線一行，較長的解釋收進可展開的區塊，避免說明文字擠成一大段
+export function PhosphorusLimitLegend({
+  irisStage,
+  stageLabel
+}: {
+  irisStage: CatProfile['irisStage']
+  stageLabel: string
+}) {
+  const target = getPhosphorusTarget(irisStage)
+  return (
+    <div className="space-y-2 text-xs text-muted-foreground">
+      <ul className="space-y-1">
+        <li className="flex items-center gap-2">
+          <LineSwatch {...PHOSPHORUS_LIMIT_LINE_STYLES.upper} />
+          <span>{`控制目標上限 ${target.max} mg/dL（目前設定的${stageLabel}）`}</span>
+        </li>
+        <li className="flex items-center gap-2">
+          <LineSwatch {...PHOSPHORUS_LIMIT_LINE_STYLES.lower} />
+          <span>{`控制目標下限 ${target.min} mg/dL（IRIS 建議，各期相同）`}</span>
+        </li>
+      </ul>
+      <details>
+        <summary className="cursor-pointer">控制目標和報告上的參考區間有什麼不同？</summary>
+        <div className="mt-1 space-y-1 pl-4 leading-relaxed">
+          <p>
+            報告上的「檢驗室參考區間」是一般健康貓的範圍；「腎病控制目標」是 IRIS 2026
+            依分期給腎貓的治療目標，兩者用途不同。
+          </p>
+          <p>上限依目前設定的分期畫出。較早的檢驗若在不同分期時做的，上限不代表當時的目標。</p>
+        </div>
+      </details>
+    </div>
+  )
+}
+
+// 腎指標圖下方的圖例：色帶用和圖上相同顏色的色塊對應各期區間，SDMA 用相同的虛線樣式；
+// 判讀注意事項收進可展開的區塊，避免說明文字擠成一大段
+export function KidneyMarkersLegend({ tests }: { tests: BloodTest[] }) {
+  const hasSdma = tests.some((test) => typeof test.sdma === 'number')
+  return (
+    <div className="space-y-2 text-xs text-muted-foreground">
+      <div className="space-y-1">
+        <p>背景色帶：肌酸酐的 IRIS 分期區間（貓，mg/dL）</p>
+        <ul className="flex flex-wrap gap-x-3 gap-y-1">
+          {CREATININE_STAGE_BANDS.map((band) => (
+            <li key={band.label} className="flex items-center gap-1.5">
+              <span
+                aria-hidden="true"
+                className="inline-block h-3 w-5 shrink-0 rounded-[2px]"
+                style={{ backgroundColor: `rgba(${band.rgb}, ${LEGEND_SWATCH_ALPHA})` }}
+              />
+              <span>{`${band.label} ${band.range}`}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      {hasSdma && (
+        <p className="flex items-center gap-2">
+          <LineSwatch color={COLORS.sdma} dash={SDMA_LINE_DASH} />
+          <span>SDMA（右軸，µg/dL）的分期切點不同，請勿對照色帶</span>
+        </p>
+      )}
+      <details>
+        <summary className="cursor-pointer">怎麼看這張圖？</summary>
+        <div className="mt-1 space-y-1 pl-4 leading-relaxed">
+          <p>色帶是 IRIS 的參考區間，僅供參考。單次數值不能決定分期，分期需由獸醫師判斷。</p>
+          <p>BUN 受飲食與脫水影響較大，沒有畫進圖表，數值請見下方血檢清單。</p>
+        </div>
+      </details>
+    </div>
   )
 }
