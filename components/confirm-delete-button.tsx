@@ -56,7 +56,7 @@ export function ConfirmDeleteButton({
         variant="outline"
         size="sm"
         className="text-destructive"
-        aria-label={`刪除${itemLabel}`}
+        aria-label={`刪除 ${itemLabel}`}
         onClick={() => setIsConfirming(true)}
       >
         刪除
@@ -64,12 +64,13 @@ export function ConfirmDeleteButton({
     )
   }
 
+  // 確認區塊自成一列（basis-full），有外框與底色，不會和旁邊的「編輯」擠在同一行、看起來像同一組操作
   return (
-    <div className="space-y-2">
-      <p role="alert" className="text-xs text-destructive">
-        {errorMessage ?? `確定要刪除${itemLabel}嗎？刪除後無法復原。`}
+    <div className="basis-full space-y-2.5 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
+      <p role="alert" className="text-sm text-destructive">
+        {errorMessage ?? `確定要刪除 ${itemLabel}嗎？刪除後無法復原。`}
       </p>
-      <div className="flex gap-2">
+      <div className="flex justify-end gap-2">
         <Button
           ref={cancelButtonRef}
           type="button"
@@ -83,10 +84,13 @@ export function ConfirmDeleteButton({
         >
           取消
         </Button>
+        {/* 不可復原的最終操作用實心紅色，和「取消」明顯區分；共用的 destructive 樣式是淺色底。
+            顏色見 globals.css 的 --destructive-strong（對比度符合 WCAG AA） */}
         <Button
           type="button"
           variant="destructive"
           size="sm"
+          className="bg-destructive-strong text-destructive-strong-foreground hover:bg-destructive-strong/90 dark:bg-destructive-strong dark:hover:bg-destructive-strong/90"
           disabled={isPending}
           onClick={handleConfirm}
         >

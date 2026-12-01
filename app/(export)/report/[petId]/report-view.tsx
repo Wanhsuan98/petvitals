@@ -13,7 +13,14 @@ import {
   groupDailyCareLogsByDate
 } from '@/lib/clinical'
 import { findLatestResult, formatResultValue, getResultValue } from '@/lib/blood-test-results'
-import type { BloodTest, CatProfile, DailyCareLog } from '@/lib/schemas'
+import {
+  BLOOD_TEST_ANALYTES,
+  BLOOD_TEST_ANALYTE_SPECS,
+  type BloodTest,
+  type BloodTestAnalyte,
+  type CatProfile,
+  type DailyCareLog
+} from '@/lib/schemas'
 import { useLocalTime } from '@/lib/use-local-time'
 import { toLocalDateString } from '@/lib/utils'
 
@@ -38,6 +45,25 @@ function SummaryCard({ title, children }: { title: string; children: ReactNode }
       {children}
     </section>
   )
+}
+
+// 表格固定的欄位。其他項目（鉀、鈉等，ADR-011）只列出有驗的，放在最後一欄，
+// 13 欄全部攤開在 A4 上放不下
+const REPORT_TABLE_ANALYTES: readonly BloodTestAnalyte[] = ['BUN', 'CREA', 'SDMA', 'PHOS', 'HCT']
+
+function formatOtherResults(test: BloodTest): string {
+  const others = BLOOD_TEST_ANALYTES.filter(
+    (analyte) =>
+      !REPORT_TABLE_ANALYTES.includes(analyte) &&
+      test.results.some((result) => result.analyte === analyte)
+  )
+  if (others.length === 0) return '—'
+  return others
+    .map(
+      (analyte) =>
+        `${BLOOD_TEST_ANALYTE_SPECS[analyte].shortLabel} ${formatResultValue(test, analyte)}`
+    )
+    .join('・')
 }
 
 export function ReportView({
@@ -216,6 +242,9 @@ export function ReportView({
                     <th scope="col" className="py-1.5 pr-3 font-medium">
                       HCT
                     </th>
+                    <th scope="col" className="py-1.5 pr-3 font-medium">
+                      其他項目
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -241,6 +270,7 @@ export function ReportView({
                           {formatResultValue(test, 'PHOS')}
                         </td>
                         <td className="py-1.5 pr-3">{formatResultValue(test, 'HCT')}</td>
+                        <td className="py-1.5 pr-3">{formatOtherResults(test)}</td>
                       </tr>
                     )
                   })}

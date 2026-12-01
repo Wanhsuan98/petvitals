@@ -29,6 +29,8 @@
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
+  --color-destructive-strong: var(--destructive-strong);
+  --color-destructive-strong-foreground: var(--destructive-strong-foreground);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-accent-text: var(--accent-text);
@@ -74,6 +76,10 @@
   --accent-text: #a45e36;
   --accent-foreground: #ffffff;
   --destructive: #b65f59;
+  /* 實心的危險操作按鈕（例如「確定刪除」）。--destructive 配白字對比只有約 4.4:1，
+     未達 WCAG AA 的 4.5:1，所以加深一階：#a8544e 配白字約 5.2:1 */
+  --destructive-strong: #a8544e;
+  --destructive-strong-foreground: #ffffff;
   --border: #e8e3d9;
   --input: #f0eee8;
   --ring: #557a63;
@@ -112,6 +118,9 @@
   --accent-text: #d99a6f;
   --accent-foreground: #2b1810;
   --destructive: #d08782;
+  /* 深色模式的按鈕底色較亮，改用深色字：#d08782 配 #2b1513 約 6.2:1 */
+  --destructive-strong: #d08782;
+  --destructive-strong-foreground: #2b1513;
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
   --ring: #7fa98d;
