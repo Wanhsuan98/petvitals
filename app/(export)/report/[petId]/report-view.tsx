@@ -12,6 +12,7 @@ import {
   PHOSPHORUS_STATUS_LABELS,
   groupDailyCareLogsByDate
 } from '@/lib/clinical'
+import { findLatestResult, formatResultValue, getResultValue } from '@/lib/blood-test-results'
 import type { BloodTest, CatProfile, DailyCareLog } from '@/lib/schemas'
 import { useLocalTime } from '@/lib/use-local-time'
 import { toLocalDateString } from '@/lib/utils'
@@ -84,9 +85,10 @@ export function ReportView({
     }
   }, [dailyCareLogs, todayDate])
 
-  const latestBloodTest = sortedBloodTests[sortedBloodTests.length - 1]
-  const latestPhosphorusStatus = latestBloodTest
-    ? evaluatePhosphorusStatus(catProfile.irisStage, latestBloodTest.phosphorus)
+  // 取血磷最新的一筆，不是最新一次檢驗：最近一次回診可能沒有驗血磷（ADR-011 決策 5）
+  const latestPhosphorus = findLatestResult(bloodTests, 'PHOS')
+  const latestPhosphorusStatus = latestPhosphorus
+    ? evaluatePhosphorusStatus(catProfile.irisStage, latestPhosphorus.value)
     : null
 
   return (
@@ -159,9 +161,9 @@ export function ReportView({
           </SummaryCard>
 
           <SummaryCard title="最新血磷狀態">
-            {latestBloodTest && latestPhosphorusStatus ? (
+            {latestPhosphorus && latestPhosphorusStatus ? (
               <>
-                <p className="text-lg font-semibold">{latestBloodTest.phosphorus} mg/dL</p>
+                <p className="text-lg font-semibold">{latestPhosphorus.value} mg/dL</p>
                 <p
                   className={
                     isPhosphorusOutOfTarget(latestPhosphorusStatus.status)
@@ -170,14 +172,16 @@ export function ReportView({
                   }
                 >
                   {PHOSPHORUS_STATUS_LABELS[latestPhosphorusStatus.status]}（
-                  {latestBloodTest.testDate}）
+                  {latestPhosphorus.test.testDate}）
                 </p>
                 <p className="text-xs text-muted-foreground">
                   {`腎病控制目標 ${latestPhosphorusStatus.target.min}–${latestPhosphorusStatus.target.max} mg/dL（IRIS 2026，依目前分期；非檢驗室參考區間）`}
                 </p>
               </>
             ) : (
-              <p className="text-sm text-muted-foreground">尚無血檢紀錄</p>
+              <p className="text-sm text-muted-foreground">
+                {sortedBloodTests.length > 0 ? '尚無血磷紀錄' : '尚無血檢紀錄'}
+              </p>
             )}
           </SummaryCard>
         </div>
@@ -216,22 +220,27 @@ export function ReportView({
                 </thead>
                 <tbody>
                   {sortedBloodTests.map((test) => {
-                    const status = evaluatePhosphorusStatus(catProfile.irisStage, test.phosphorus)
+                    const phosphorus = getResultValue(test, 'PHOS')
+                    const isPhosphorusFlagged =
+                      phosphorus !== undefined &&
+                      isPhosphorusOutOfTarget(
+                        evaluatePhosphorusStatus(catProfile.irisStage, phosphorus).status
+                      )
                     return (
                       <tr key={test.id} className="border-b last:border-0">
                         <td className="py-1.5 pr-3">{test.testDate}</td>
                         <td className="py-1.5 pr-3 text-muted-foreground">
                           {test.hospitalName ?? '—'}
                         </td>
-                        <td className="py-1.5 pr-3">{test.bun}</td>
-                        <td className="py-1.5 pr-3">{test.creatinine}</td>
-                        <td className="py-1.5 pr-3">{test.sdma ?? '—'}</td>
+                        <td className="py-1.5 pr-3">{formatResultValue(test, 'BUN')}</td>
+                        <td className="py-1.5 pr-3">{formatResultValue(test, 'CREA')}</td>
+                        <td className="py-1.5 pr-3">{formatResultValue(test, 'SDMA')}</td>
                         <td
-                          className={`py-1.5 pr-3 ${isPhosphorusOutOfTarget(status.status) ? 'font-medium text-destructive' : ''}`}
+                          className={`py-1.5 pr-3 ${isPhosphorusFlagged ? 'font-medium text-destructive' : ''}`}
                         >
-                          {test.phosphorus}
+                          {formatResultValue(test, 'PHOS')}
                         </td>
-                        <td className="py-1.5 pr-3">{test.hct ?? '—'}</td>
+                        <td className="py-1.5 pr-3">{formatResultValue(test, 'HCT')}</td>
                       </tr>
                     )
                   })}

@@ -27,7 +27,15 @@ import {
   RECORDS_PERIODS,
   type RecordsPeriod
 } from '@/lib/records-period'
-import type { BloodTest, CatProfile, DailyCareLog } from '@/lib/schemas'
+import { findLatestResult, formatResultValue, getResultValue } from '@/lib/blood-test-results'
+import {
+  BLOOD_TEST_ANALYTE_SPECS,
+  BLOOD_TEST_ANALYTES,
+  type BloodTest,
+  type BloodTestAnalyte,
+  type CatProfile,
+  type DailyCareLog
+} from '@/lib/schemas'
 import { useLocalTime } from '@/lib/use-local-time'
 import { toLocalDateString } from '@/lib/utils'
 
@@ -45,6 +53,28 @@ function formatStageNumber(stage: CatProfile['irisStage']): string {
 }
 
 const BLOOD_TEST_PAGE_SIZE = 10
+
+// 腎指標一律列出，沒驗的顯示「未測」，讓使用者分得出「沒驗」和「忘了填」；
+// 其他項目只列出有驗的，避免一排「未測」
+const ALWAYS_SHOWN_ANALYTES = ['BUN', 'CREA', 'PHOS'] as const
+
+function BloodTestResultSummary({ test }: { test: BloodTest }) {
+  const shown = BLOOD_TEST_ANALYTES.filter(
+    (analyte) =>
+      (ALWAYS_SHOWN_ANALYTES as readonly BloodTestAnalyte[]).includes(analyte) ||
+      test.results.some((result) => result.analyte === analyte)
+  )
+  return (
+    <p className="text-muted-foreground">
+      {shown
+        .map(
+          (analyte) =>
+            `${BLOOD_TEST_ANALYTE_SPECS[analyte].shortLabel} ${formatResultValue(test, analyte)}`
+        )
+        .join('・')}
+    </p>
+  )
+}
 
 function PeriodFilter({
   period,
@@ -147,7 +177,6 @@ export function RecordsClient({
     () => [...bloodTests].sort(compareBloodTestsChronologically),
     [bloodTests]
   )
-  const bloodTestsNewestFirst = useMemo(() => [...sortedBloodTests].reverse(), [sortedBloodTests])
 
   // 圖表與清單用篩選後的資料；分期提示與體重警報仍用全部資料（見下方與 ADR-009）
   // 近 3／6 個月每天一個點（輸液畫 7 天平均），近 1 年／全部改成每週一個點。
@@ -167,30 +196,38 @@ export function RecordsClient({
     () => sortedBloodTests.filter((test) => isOnOrAfter(test.testDate, periodStart)),
     [sortedBloodTests, periodStart]
   )
+  const hasPeriodKidneyMarkers = periodBloodTests.some(
+    (test) =>
+      getResultValue(test, 'CREA') !== undefined || getResultValue(test, 'SDMA') !== undefined
+  )
+  const hasPeriodPhosphorus = periodBloodTests.some(
+    (test) => getResultValue(test, 'PHOS') !== undefined
+  )
   const periodBloodTestsNewestFirst = useMemo(
     () => [...periodBloodTests].reverse(),
     [periodBloodTests]
   )
   const visibleBloodTests = periodBloodTestsNewestFirst.slice(0, shownCount)
-  // 分期提示永遠看全部資料中最新的一筆，不受時間篩選影響
+  // 分期提示永遠看全部資料，不受時間篩選影響。肌酸酐與 SDMA 各自取該項目最新的一筆，
+  // 兩者可能來自不同次檢驗，所以各自標示檢驗日期（ADR-011 決策 5）
   const stageReviewHint = useMemo(() => {
-    const latestTest = bloodTestsNewestFirst[0]
-    if (!latestTest) return null
+    const latestCreatinine = findLatestResult(bloodTests, 'CREA')
+    const latestSdma = findLatestResult(bloodTests, 'SDMA')
     const hint = evaluateStageHint(catProfile.irisStage, {
-      creatinine: latestTest.creatinine,
-      sdma: latestTest.sdma
+      creatinine: latestCreatinine?.value,
+      sdma: latestSdma?.value
     })
     if (!hint.shouldSuggestReview) return null
 
     const markerText = hint.markers
       .map((marker) =>
         marker === 'creatinine'
-          ? `肌酸酐 ${latestTest.creatinine} mg/dL`
-          : `SDMA ${latestTest.sdma} µg/dL`
+          ? `肌酸酐 ${latestCreatinine?.value} mg/dL（${latestCreatinine?.test.testDate}）`
+          : `SDMA ${latestSdma?.value} µg/dL（${latestSdma?.test.testDate}）`
       )
       .join('、')
-    return `最近一次血檢（${latestTest.testDate}）的${markerText}落在 IRIS ${formatStageNumber(hint.suggestedStage)}範圍，高於目前設定的${formatStageNumber(catProfile.irisStage)}。單次數值不能決定分期，可能需要和獸醫師確認分期是否要調整。`
-  }, [bloodTestsNewestFirst, catProfile.irisStage])
+    return `最近一次驗到的${markerText}落在 IRIS ${formatStageNumber(hint.suggestedStage)}範圍，高於目前設定的${formatStageNumber(catProfile.irisStage)}。單次數值不能決定分期，可能需要和獸醫師確認分期是否要調整。`
+  }, [bloodTests, catProfile.irisStage])
 
   return (
     <div className="space-y-6">
@@ -250,11 +287,13 @@ export function RecordsClient({
           <CardTitle>腎指標</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2">
-          {periodBloodTests.length > 0 ? (
+          {hasPeriodKidneyMarkers ? (
             <>
               <KidneyMarkersChart tests={periodBloodTests} />
               <KidneyMarkersLegend tests={periodBloodTests} />
             </>
+          ) : periodBloodTests.length > 0 ? (
+            <p className="text-sm text-muted-foreground">這段期間沒有驗肌酸酐或 SDMA。</p>
           ) : sortedBloodTests.length > 0 ? (
             <p className="text-sm text-muted-foreground">這段期間沒有血檢紀錄。</p>
           ) : (
@@ -270,7 +309,7 @@ export function RecordsClient({
           <CardTitle>血磷</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2">
-          {periodBloodTests.length > 0 ? (
+          {hasPeriodPhosphorus ? (
             <>
               <PhosphorusChart tests={periodBloodTests} irisStage={catProfile.irisStage} />
               <PhosphorusLimitLegend
@@ -278,6 +317,8 @@ export function RecordsClient({
                 stageLabel={formatStageNumber(catProfile.irisStage)}
               />
             </>
+          ) : periodBloodTests.length > 0 ? (
+            <p className="text-sm text-muted-foreground">這段期間沒有驗血磷。</p>
           ) : sortedBloodTests.length > 0 ? (
             <p className="text-sm text-muted-foreground">這段期間沒有血檢紀錄。</p>
           ) : (
@@ -297,7 +338,7 @@ export function RecordsClient({
             </p>
           )}
         </div>
-        {bloodTestsNewestFirst.length === 0 ? (
+        {sortedBloodTests.length === 0 ? (
           <p className="text-sm text-muted-foreground">尚無血檢紀錄。</p>
         ) : periodBloodTests.length === 0 ? (
           <div className="space-y-2">
@@ -311,10 +352,11 @@ export function RecordsClient({
         ) : (
           <div className="space-y-2">
             {visibleBloodTests.map((test: BloodTest) => {
-              const phosphorusStatus = evaluatePhosphorusStatus(
-                catProfile.irisStage,
-                test.phosphorus
-              )
+              const phosphorus = getResultValue(test, 'PHOS')
+              const phosphorusStatus =
+                phosphorus === undefined
+                  ? null
+                  : evaluatePhosphorusStatus(catProfile.irisStage, phosphorus)
               return (
                 <Card key={test.id} size="sm">
                   <CardHeader>
@@ -328,23 +370,25 @@ export function RecordsClient({
                     </CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-2">
-                    <p className="text-muted-foreground">
-                      BUN {test.bun}・Creatinine {test.creatinine}・血磷 {test.phosphorus}
-                      {typeof test.sdma === 'number' ? `・SDMA ${test.sdma}` : ''}
-                      {typeof test.hct === 'number' ? `・HCT ${test.hct}` : ''}
-                    </p>
-                    <Badge
-                      variant={
-                        isPhosphorusOutOfTarget(phosphorusStatus.status)
-                          ? 'destructive'
-                          : phosphorusStatus.status === 'INVALID'
-                            ? 'outline'
-                            : 'secondary'
-                      }
-                    >
-                      {`血磷${PHOSPHORUS_STATUS_LABELS[phosphorusStatus.status]}`}
-                    </Badge>
-                    <p className="text-xs text-muted-foreground">{phosphorusStatus.message}</p>
+                    <BloodTestResultSummary test={test} />
+                    {phosphorusStatus ? (
+                      <>
+                        <Badge
+                          variant={
+                            isPhosphorusOutOfTarget(phosphorusStatus.status)
+                              ? 'destructive'
+                              : phosphorusStatus.status === 'INVALID'
+                                ? 'outline'
+                                : 'secondary'
+                          }
+                        >
+                          {`血磷${PHOSPHORUS_STATUS_LABELS[phosphorusStatus.status]}`}
+                        </Badge>
+                        <p className="text-xs text-muted-foreground">{phosphorusStatus.message}</p>
+                      </>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">這次沒有驗血磷。</p>
+                    )}
                     {test.id && (
                       <BloodTestActions id={test.id} testDate={test.testDate} period={period} />
                     )}

@@ -132,9 +132,7 @@ describe('compareBloodTestsChronologically', () => {
     return {
       petId: '00000000-0000-4000-8000-000000000002',
       testDate: '2026-01-15',
-      bun: 30,
-      creatinine: 2.0,
-      phosphorus: 4.0,
+      results: [],
       ...overrides
     }
   }
@@ -142,13 +140,11 @@ describe('compareBloodTestsChronologically', () => {
   it('uses the later-created test as the newest when two share a date', () => {
     const morning = makeBloodTest({
       id: 'a',
-      createdAt: '2026-01-15T01:00:00.000Z',
-      creatinine: 2.0
+      createdAt: '2026-01-15T01:00:00.000Z'
     })
     const evening = makeBloodTest({
       id: 'b',
-      createdAt: '2026-01-15T10:00:00.000Z',
-      creatinine: 3.2
+      createdAt: '2026-01-15T10:00:00.000Z'
     })
     for (const input of [
       [morning, evening],
@@ -224,6 +220,23 @@ describe('evaluatePhosphorusStatus', () => {
 })
 
 describe('evaluateStageHint', () => {
+  it('does not suggest a review when neither marker has been measured', () => {
+    expect(evaluateStageHint('STAGE_2', {})).toEqual({
+      shouldSuggestReview: false,
+      suggestedStage: 'STAGE_2',
+      markers: []
+    })
+  })
+
+  it('uses SDMA alone when creatinine was not measured', () => {
+    const result = evaluateStageHint('STAGE_2', { sdma: 30 })
+    expect(result).toEqual({
+      shouldSuggestReview: true,
+      suggestedStage: 'STAGE_3',
+      markers: ['sdma']
+    })
+  })
+
   it('does not suggest a review when values match the current stage', () => {
     const result = evaluateStageHint('STAGE_2', { creatinine: 2.0, sdma: 20 })
     expect(result.shouldSuggestReview).toBe(false)

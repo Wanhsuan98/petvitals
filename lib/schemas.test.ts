@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import {
-  BloodTestSchema,
+  BloodTestWriteSchema,
   CatProfileSchema,
   DailyCareLogSchema,
   StoredBloodTestSchema
@@ -107,51 +107,74 @@ describe('DailyCareLogSchema', () => {
   })
 })
 
-describe('BloodTestSchema', () => {
+describe('BloodTestWriteSchema', () => {
   const validInput = {
-    petId: VALID_UUID,
     testDate: '2026-01-15',
-    bun: 30,
-    creatinine: 2.1,
-    phosphorus: 4.0
+    results: [{ analyte: 'PHOS', value: 4.0 }]
   }
 
-  it('accepts a minimal valid blood test', () => {
-    expect(BloodTestSchema.safeParse(validInput).success).toBe(true)
+  it('accepts a test with only one measured analyte and defaults the source to MANUAL', () => {
+    const result = BloodTestWriteSchema.parse(validInput)
+    expect(result.results).toEqual([{ analyte: 'PHOS', value: 4.0, source: 'MANUAL' }])
+  })
+
+  it('requires at least one analyte', () => {
+    const result = BloodTestWriteSchema.safeParse({ ...validInput, results: [] })
+    expect(result.success).toBe(false)
+    expect(result.error?.issues[0]?.message).toBe('請至少輸入一個檢驗項目')
+  })
+
+  it('rejects the same analyte twice', () => {
+    const results = [
+      { analyte: 'PHOS', value: 4.0 },
+      { analyte: 'PHOS', value: 4.2 }
+    ]
+    expect(BloodTestWriteSchema.safeParse({ ...validInput, results }).success).toBe(false)
   })
 
   it('rejects a test date that does not exist on the calendar', () => {
-    expect(BloodTestSchema.safeParse({ ...validInput, testDate: '2026-04-31' }).success).toBe(false)
+    expect(BloodTestWriteSchema.safeParse({ ...validInput, testDate: '2026-04-31' }).success).toBe(
+      false
+    )
   })
 
-  it('rejects values outside the plausible clinical range', () => {
-    expect(BloodTestSchema.safeParse({ ...validInput, bun: 301 }).success).toBe(false)
-    expect(BloodTestSchema.safeParse({ ...validInput, creatinine: 31 }).success).toBe(false)
-    expect(BloodTestSchema.safeParse({ ...validInput, phosphorus: -1 }).success).toBe(false)
+  it.each([
+    ['BUN', 301],
+    ['CREA', 31],
+    ['K', 16],
+    ['NA', 251]
+  ])('rejects %s = %s as outside the typo guard', (analyte, value) => {
+    const result = BloodTestWriteSchema.safeParse({ ...validInput, results: [{ analyte, value }] })
+    expect(result.success).toBe(false)
   })
 
-  it.each(['bun', 'creatinine', 'phosphorus', 'sdma', 'hct'])(
+  it.each(['BUN', 'CREA', 'PHOS', 'SDMA', 'HCT'])(
     'rejects %s = 0, which almost always means the field was left blank',
-    (field) => {
-      expect(BloodTestSchema.safeParse({ ...validInput, [field]: 0 }).success).toBe(false)
+    (analyte) => {
+      const results = [{ analyte, value: 0 }]
+      expect(BloodTestWriteSchema.safeParse({ ...validInput, results }).success).toBe(false)
     }
   )
 
-  it('asks for the value when a required field is blank (NaN from the number input)', () => {
-    const result = BloodTestSchema.safeParse({ ...validInput, phosphorus: Number.NaN })
-    expect(result.success).toBe(false)
-    expect(result.error?.issues[0]?.message).toBe('請輸入血磷')
+  it('keeps a raw-only result such as "<0.2" without a numeric value', () => {
+    const results = [{ analyte: 'SDMA', rawValueText: '<0.2', rawUnit: 'µg/dL' }]
+    expect(BloodTestWriteSchema.safeParse({ ...validInput, results }).success).toBe(true)
   })
 
-  it('still reads legacy records stored with 0 so the user can open and fix them', () => {
-    const legacy = { ...validInput, bun: 0, phosphorus: 0 }
-    expect(StoredBloodTestSchema.safeParse(legacy).success).toBe(true)
-    expect(StoredBloodTestSchema.safeParse({ ...validInput, bun: -1 }).success).toBe(false)
+  it('rejects a result with neither a value nor a raw value', () => {
+    const results = [{ analyte: 'SDMA', rawUnit: 'µg/dL' }]
+    expect(BloodTestWriteSchema.safeParse({ ...validInput, results }).success).toBe(false)
   })
 
-  it('treats sdma and hct as optional', () => {
-    const result = BloodTestSchema.parse(validInput)
-    expect(result.sdma).toBeUndefined()
-    expect(result.hct).toBeUndefined()
+  it('rejects a reference interval whose low end is above the high end', () => {
+    const results = [{ analyte: 'PHOS', value: 4, referenceLow: 7.5, referenceHigh: 3.1 }]
+    expect(BloodTestWriteSchema.safeParse({ ...validInput, results }).success).toBe(false)
+  })
+})
+
+describe('StoredBloodTestSchema', () => {
+  it('reads a stored test even without results so one bad row cannot break the page', () => {
+    const stored = { petId: VALID_UUID, testDate: '2026-01-15', results: [] }
+    expect(StoredBloodTestSchema.safeParse(stored).success).toBe(true)
   })
 })

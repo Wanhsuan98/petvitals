@@ -42,7 +42,7 @@ describe('planPrefill', () => {
     })
     expect(plan.notes.bun).toContain('報告上為 BUN')
     expect(plan.notes.creatinine).toBe('報告使用 umol/L，請自行換算成 mg/dL 後填入')
-    expect(plan.notes.phosphorus).toBe('未辨識到，請手動輸入')
+    expect(plan.notes.phosphorus).toBe('未辨識到；報告上有這一項的話請手動輸入，沒有驗就留白')
   })
 
   it('stays quiet about optional metrics the report does not include', () => {

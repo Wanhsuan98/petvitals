@@ -61,8 +61,8 @@ export function getPhosphorusTarget(stage: CatProfile['irisStage']): PhosphorusT
   return { min: PHOSPHORUS_TARGET_MIN_MG_DL, max: PHOSPHORUS_TARGET_MAX_MG_DL[stage] }
 }
 
-// INVALID：數值不大於 0。v1.2 前表單預設 0，舊資料可能還有 0（StoredBloodTestSchema 仍接受讀取），
-// 0 代表沒填，不能判成「偏低」，要請使用者編輯修正
+// INVALID：數值不大於 0 或不是有限數值。資料庫 CHECK 與 Zod 都要求大於 0，正常情況不會出現；
+// 保留這個狀態是為了不把異常值判成「偏低」（v1.2 前表單預設 0，0 代表沒填）
 export type PhosphorusStatus = 'LOW' | 'IN_TARGET' | 'HIGH' | 'INVALID'
 
 export const PHOSPHORUS_STATUS_LABELS: Record<PhosphorusStatus, string> = {
@@ -156,17 +156,22 @@ export function compareBloodTestsChronologically(a: BloodTest, b: BloodTest): nu
 
 export function evaluateStageHint(
   currentStage: CatProfile['irisStage'],
-  values: { creatinine: number; sdma?: number }
+  // 兩項各自是該項目最新的一筆，可能來自不同次檢驗；沒有驗過的項目為 undefined（ADR-011）
+  values: { creatinine?: number; sdma?: number }
 ): {
   shouldSuggestReview: boolean
   suggestedStage: CatProfile['irisStage']
   markers: ('creatinine' | 'sdma')[]
 } {
-  const stageByMarker: { marker: 'creatinine' | 'sdma'; stage: CatProfile['irisStage'] }[] = [
-    { marker: 'creatinine', stage: stageFromCreatinine(values.creatinine) }
-  ]
+  const stageByMarker: { marker: 'creatinine' | 'sdma'; stage: CatProfile['irisStage'] }[] = []
+  if (typeof values.creatinine === 'number') {
+    stageByMarker.push({ marker: 'creatinine', stage: stageFromCreatinine(values.creatinine) })
+  }
   if (typeof values.sdma === 'number') {
     stageByMarker.push({ marker: 'sdma', stage: stageFromSdma(values.sdma) })
+  }
+  if (stageByMarker.length === 0) {
+    return { shouldSuggestReview: false, suggestedStage: currentStage, markers: [] }
   }
 
   // 兩項指標不一致時 IRIS 建議以較高的一期為準，因此取兩者中較高者
