@@ -7,7 +7,7 @@ Tests: `lib/clinical.test.ts`
 
 ## Purpose
 
-最近一次血檢的肌酸酐或 SDMA 落在比目前設定更高的 IRIS 分期區間時，提示使用者「可能需要和獸醫師確認分期」。只是提示，**絕不自動修改 `CatProfile.irisStage`**。
+肌酸酐或 SDMA 最新的數值落在比目前設定更高的 IRIS 分期區間時，提示使用者「可能需要和獸醫師確認分期」。只是提示，**絕不自動修改 `CatProfile.irisStage`**。
 
 ## Current Rule
 
@@ -27,9 +27,10 @@ Tests: `lib/clinical.test.ts`
 
 ## Behavior
 
-- 只比對血檢紀錄頁中**最新的一筆**，不看歷史。同一天有多筆時以後建立的那筆為準，見 [../02-data-contract/blood-test.md](../02-data-contract/blood-test.md)。
+- 肌酸酐與 SDMA **各自取該項目最新的一筆**（`findLatestResult()`，ADR-011 決策 5），不看更早的歷史。兩者可能來自不同次檢驗，所以提示文字在每個數值後面標示它的檢驗日期，例如「肌酸酐 3.5 mg/dL（2026-09-01）」。同一天有多筆時以後建立的那筆為準，見 [../02-data-contract/blood-test.md](../02-data-contract/blood-test.md)。
+  - v1.2 時只看「最新一次檢驗」：如果最近一次回診只驗了血磷，就會漏掉之前偏高的肌酸酐。
+- 只有其中一項驗過時只比對那一項；兩項都沒驗過時不提示。只有原始寫法（例如「<0.2」）、沒有數值的結果不列入。
 - 顯示在 `/records` 頁面頂部，語氣為「可能需要和獸醫師確認」，不使用「診斷」「應該調整為」等措辭。
-- SDMA 為選填，未填時只比對肌酸酐。
 
 ## Important
 

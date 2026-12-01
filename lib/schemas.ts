@@ -53,12 +53,91 @@ export const DailyCareLogSchema = z.object({
 })
 
 // ==========================================
-// 3. 生化血檢指標 Schema (IRIS 核心)
-// 注意：所有數值需以下方標示單位輸入（mg/dL、ug/dL、%）；
-// 若醫院報告使用其他單位制（例如 SI 制 umol/L），需自行換算後填入，
-// 本版不做單位偵測與自動換算，未來如需支援請在 schema 補充 unit 欄位。
+// 3. 生化血檢 Schema（ADR-011：一次檢驗 + 多筆項目結果）
+// 見 docs/02-data-contract/blood-test.md。
+// value 一律是「標準單位」的數值，用於趨勢圖與判讀；報告使用其他單位時由使用者自行換算後填入，
+// 程式不做單位換算（ADR-010、ADR-011 決策 3）。報告上的原始寫法與單位另外保存在 raw 欄位
 // ==========================================
-export const BloodTestSchema = z.object({
+export const BLOOD_TEST_ANALYTES = [
+  'BUN',
+  'CREA',
+  'SDMA',
+  'PHOS',
+  'HCT',
+  'K',
+  'TCA',
+  'ICA',
+  'ALB',
+  'NA',
+  'CL',
+  'TCO2',
+  'HCO3'
+] as const
+export type BloodTestAnalyte = (typeof BLOOD_TEST_ANALYTES)[number]
+
+// max 只是防止手誤（例如多打一個 0）的上限，不是臨床判讀用的範圍。
+// migration 20261130000000_add_blood_test_results.sql 的 CHECK 也有一份，調整時兩邊要一起改。
+// K 之後的新增項目為暫定值，待獸醫師確認（ADR-011）
+export const BLOOD_TEST_ANALYTE_SPECS: Record<
+  BloodTestAnalyte,
+  { label: string; shortLabel: string; unit: string; max: number }
+> = {
+  BUN: { label: 'BUN 尿素氮', shortLabel: 'BUN', unit: 'mg/dL', max: 300 },
+  CREA: { label: 'Creatinine 肌酸酐', shortLabel: 'Creatinine', unit: 'mg/dL', max: 30 },
+  SDMA: { label: 'SDMA', shortLabel: 'SDMA', unit: 'µg/dL', max: 100 },
+  PHOS: { label: 'Phosphorus 血磷', shortLabel: '血磷', unit: 'mg/dL', max: 30 },
+  HCT: { label: 'HCT 紅血球容積比', shortLabel: 'HCT', unit: '%', max: 70 },
+  K: { label: 'K 鉀', shortLabel: 'K', unit: 'mmol/L', max: 15 },
+  TCA: { label: 'Ca 總鈣', shortLabel: 'Ca', unit: 'mg/dL', max: 25 },
+  ICA: { label: 'iCa 游離鈣', shortLabel: 'iCa', unit: 'mmol/L', max: 5 },
+  ALB: { label: 'ALB 白蛋白', shortLabel: 'ALB', unit: 'g/dL', max: 10 },
+  NA: { label: 'Na 鈉', shortLabel: 'Na', unit: 'mmol/L', max: 250 },
+  CL: { label: 'Cl 氯', shortLabel: 'Cl', unit: 'mmol/L', max: 200 },
+  TCO2: { label: 'TCO₂ 總二氧化碳', shortLabel: 'TCO₂', unit: 'mmol/L', max: 80 },
+  HCO3: { label: 'HCO₃⁻ 碳酸氫根', shortLabel: 'HCO₃⁻', unit: 'mmol/L', max: 80 }
+}
+
+export const BLOOD_TEST_RESULT_SOURCES = ['MANUAL', 'AI_EXTRACTED'] as const
+export type BloodTestResultSource = (typeof BLOOD_TEST_RESULT_SOURCES)[number]
+
+const BloodTestResultObjectSchema = z.object({
+  analyte: z.enum(BLOOD_TEST_ANALYTES),
+  // 活體上不可能為 0：0 幾乎一定是「沒填」或輸入錯誤，所以下限是大於 0。上限依項目在下方檢查
+  value: z.number().positive('數值必須大於 0').optional(),
+  rawValueText: z.string().trim().min(1).max(30).optional(),
+  rawUnit: z.string().trim().min(1).max(20).optional(),
+  referenceRangeText: z.string().trim().min(1).max(40).optional(),
+  referenceLow: z.number().optional(),
+  referenceHigh: z.number().optional(),
+  measuredAt: z.string().datetime({ offset: true }).optional(),
+  instrument: z.string().trim().min(1).max(40).optional(),
+  source: z.enum(BLOOD_TEST_RESULT_SOURCES).default('MANUAL')
+})
+
+export const BloodTestResultSchema = BloodTestResultObjectSchema.superRefine((result, ctx) => {
+  if (result.value === undefined && result.rawValueText === undefined) {
+    ctx.addIssue({ code: 'custom', path: ['value'], message: '請輸入數值' })
+  }
+  const { max } = BLOOD_TEST_ANALYTE_SPECS[result.analyte]
+  if (result.value !== undefined && result.value > max) {
+    ctx.addIssue({ code: 'custom', path: ['value'], message: '數值超出檢驗合理範圍' })
+  }
+  if (
+    result.referenceLow !== undefined &&
+    result.referenceHigh !== undefined &&
+    result.referenceLow > result.referenceHigh
+  ) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['referenceLow'],
+      message: '參考區間下限不能大於上限'
+    })
+  }
+})
+
+export type BloodTestResult = z.output<typeof BloodTestResultSchema>
+
+const BloodTestObjectSchema = z.object({
   id: z.string().uuid().optional(),
   petId: z.string().uuid(),
   testDate: z
@@ -66,40 +145,43 @@ export const BloodTestSchema = z.object({
     .regex(/^\d{4}-\d{2}-\d{2}$/, '日期格式必須為 YYYY-MM-DD')
     .refine(isValidCalendarDate, '請輸入實際存在的日期'),
   hospitalName: z.string().max(30).optional(),
-  // 這些指標在活體上不可能為 0：0 幾乎一定是「沒填」或輸入錯誤，而且會被血磷判斷為「正常」，
-  // 所以下限是「大於 0」。表單欄位空白時 valueAsNumber 會得到 NaN，由 error 給出「請輸入」的訊息
-  bun: z
-    .number({ error: '請輸入 BUN' })
-    .positive('BUN 必須大於 0')
-    .max(300, '數值超出檢驗合理範圍')
-    .describe('尿素氮 (mg/dL)'),
-  creatinine: z
-    .number({ error: '請輸入肌酸酐' })
-    .positive('肌酸酐必須大於 0')
-    .max(30, '數值超出檢驗合理範圍')
-    .describe('肌酸酐 (mg/dL)'),
-  sdma: z.number().positive('SDMA 必須大於 0').max(100).optional().describe('早期腎指標 (ug/dL)'),
-  phosphorus: z
-    .number({ error: '請輸入血磷' })
-    .positive('血磷必須大於 0')
-    .max(30, '數值超出檢驗合理範圍')
-    .describe('血磷 (mg/dL)'),
-  hct: z.number().positive('HCT 必須大於 0').max(70).optional().describe('紅血球容積比 (%)'),
   notes: z.string().max(100).optional(),
+  // 沒有那一列就代表「未測」；寫入時至少要有一個項目（見 refineBloodTestResults）
+  results: z.array(BloodTestResultSchema),
+  verifiedAt: z.string().datetime().optional(),
   createdAt: z.string().datetime().optional()
 })
 
-// 讀取資料庫既有紀錄用：v1.2 前允許存入 0（新增表單曾預設為 0），這些舊資料在使用者修正、
-// 或 migration 20261030000000 套用之前仍可能存在。讀取時若沿用「必須大於 0」的規則會直接拋錯，
-// 紀錄頁、報告、甚至該筆的編輯頁都打不開，使用者就沒辦法在 App 裡把它改正。
-// 寫入（新增、編輯）一律用上面嚴格的 BloodTestSchema
-export const StoredBloodTestSchema = BloodTestSchema.extend({
-  bun: z.number().min(0).max(300),
-  creatinine: z.number().min(0).max(30),
-  sdma: z.number().min(0).max(100).optional(),
-  phosphorus: z.number().min(0).max(30),
-  hct: z.number().min(0).max(70).optional()
-})
+// 寫入時的整份檢查：至少一個項目、每個項目只出現一次
+export function refineBloodTestResults(
+  test: { results: readonly { analyte: BloodTestAnalyte }[] },
+  ctx: z.RefinementCtx
+): void {
+  if (test.results.length === 0) {
+    ctx.addIssue({ code: 'custom', path: ['results'], message: '請至少輸入一個檢驗項目' })
+  }
+  const seen = new Set<BloodTestAnalyte>()
+  for (const result of test.results) {
+    if (seen.has(result.analyte)) {
+      ctx.addIssue({ code: 'custom', path: ['results'], message: '同一個項目只能輸入一次' })
+    }
+    seen.add(result.analyte)
+  }
+}
+
+// 新增、編輯用：petId 與紀錄 id 由伺服器決定，不讓 client 傳入
+export const BloodTestWriteSchema = BloodTestObjectSchema.omit({
+  id: true,
+  petId: true,
+  verifiedAt: true,
+  createdAt: true
+}).superRefine(refineBloodTestResults)
+
+export type BloodTestWriteInput = z.output<typeof BloodTestWriteSchema>
+
+// 讀取資料庫既有紀錄用：不檢查「至少一個項目」，避免單筆異常資料讓整個紀錄頁打不開。
+// 數值範圍與資料庫 CHECK 相同，所以讀到的資料一定通過
+export const StoredBloodTestSchema = BloodTestObjectSchema
 
 // ==========================================
 // 4. 照護者協作 Schema（永久免費功能，不綁定訂閱，見 docs/05-decisions/ADR-002-subscription-tier-model.md 的 Update）
@@ -178,7 +260,7 @@ export const AI_ATTEMPT_LIMITS: Record<AiFeature, number> = {
 
 export type CatProfile = z.infer<typeof CatProfileSchema>
 export type DailyCareLog = z.infer<typeof DailyCareLogSchema>
-export type BloodTest = z.infer<typeof BloodTestSchema>
+export type BloodTest = z.output<typeof StoredBloodTestSchema>
 export type PetCaregiver = z.infer<typeof PetCaregiverSchema>
 export type ReminderSchedule = z.infer<typeof ReminderScheduleSchema>
 export type PushSubscriptionRecord = z.infer<typeof PushSubscriptionSchema>

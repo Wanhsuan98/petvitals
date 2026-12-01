@@ -3,7 +3,7 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Info, Save } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { startTransition, useActionState, useEffect, useState } from 'react'
+import { startTransition, useActionState, useEffect, useState, type FormEvent } from 'react'
 import { useForm, type DefaultValues } from 'react-hook-form'
 import { z } from 'zod'
 
@@ -13,26 +13,53 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import type { BloodTestPrefill } from '@/lib/ai/blood-test-extraction'
+import {
+  BLOOD_TEST_METRICS,
+  METRIC_ANALYTES,
+  type BloodTestMetric,
+  type BloodTestPrefill
+} from '@/lib/ai/blood-test-extraction'
+import { findResult } from '@/lib/blood-test-results'
 import { withNetworkErrorFallback } from '@/lib/network-error'
-import { BloodTestSchema, type BloodTest } from '@/lib/schemas'
+import { BLOOD_TEST_ANALYTE_SPECS, StoredBloodTestSchema, type BloodTest } from '@/lib/schemas'
 import { toLocalDateString } from '@/lib/utils'
 
 import { BloodTestAiPanel } from './blood-test-ai-panel'
+import {
+  BAD_NUMBER_INPUT_MESSAGE,
+  findBadInputMetrics,
+  findSaveBlockers,
+  toBloodTestResults
+} from './blood-test-form-results'
 import { planPrefill, type PrefillField } from './blood-test-prefill-plan'
 import { createBloodTestAction, type CreateBloodTestState } from './new/actions'
 import { updateBloodTestAction, type UpdateBloodTestState } from './actions'
 
-const bloodTestFormSchema = BloodTestSchema.omit({
-  id: true,
-  petId: true,
-  createdAt: true
+// 每個項目都可以不填（只複查部分項目時其他留白，畫面上顯示「未測」），但至少要填一項（ADR-011）
+function metricValueSchema(metric: BloodTestMetric) {
+  const { max } = BLOOD_TEST_ANALYTE_SPECS[METRIC_ANALYTES[metric]]
+  return z.number().positive('數值必須大於 0').max(max, '數值超出檢驗合理範圍').optional()
+}
+
+// 「至少一個項目」不寫成 schema 的 refine：錯誤只能放在 errors.root，
+// 而 react-hook-form 送出前會清掉 root 的錯誤（保留給伺服器錯誤），驗證會失效。
+// 改在 onSubmit 用 findSaveBlockers 檢查
+const bloodTestFormSchema = z.object({
+  testDate: StoredBloodTestSchema.shape.testDate,
+  hospitalName: StoredBloodTestSchema.shape.hospitalName,
+  notes: StoredBloodTestSchema.shape.notes,
+  bun: metricValueSchema('bun'),
+  creatinine: metricValueSchema('creatinine'),
+  sdma: metricValueSchema('sdma'),
+  phosphorus: metricValueSchema('phosphorus'),
+  hct: metricValueSchema('hct'),
+  hasConfirmedReport: z.boolean()
 })
 
 type BloodTestFormInput = z.input<typeof bloodTestFormSchema>
 type BloodTestFormOutput = z.output<typeof bloodTestFormSchema>
 
-// 必填數值預設為空白而不是 0：預設 0 時沒填就送出會存成 0，被判斷為「血磷正常」
+// 數值預設為空白而不是 0：0 會被當成「有驗」，而且會被判讀成偏低
 const DEFAULT_VALUES: DefaultValues<BloodTestFormInput> = {
   testDate: '',
   hospitalName: '',
@@ -41,7 +68,13 @@ const DEFAULT_VALUES: DefaultValues<BloodTestFormInput> = {
   sdma: undefined,
   phosphorus: undefined,
   hct: undefined,
-  notes: ''
+  notes: '',
+  hasConfirmedReport: false
+}
+
+// 空白欄位存成 undefined（未測），不用 valueAsNumber：它會把空白變成 NaN
+function toOptionalNumber(value: unknown): number | undefined {
+  return value === '' || value === undefined || value === null ? undefined : Number(value)
 }
 
 // 包在模組層級，避免每次 render 都產生新的 action 函式
@@ -53,15 +86,17 @@ const INITIAL_UPDATE_STATE: UpdateBloodTestState = { status: 'idle' }
 
 function toDefaultValues(bloodTest: BloodTest | undefined): DefaultValues<BloodTestFormInput> {
   if (!bloodTest) return { ...DEFAULT_VALUES, testDate: toLocalDateString(new Date()) }
+  const valueOf = (metric: BloodTestMetric) => findResult(bloodTest, METRIC_ANALYTES[metric])?.value
   return {
     testDate: bloodTest.testDate,
     hospitalName: bloodTest.hospitalName ?? '',
-    bun: bloodTest.bun,
-    creatinine: bloodTest.creatinine,
-    sdma: bloodTest.sdma,
-    phosphorus: bloodTest.phosphorus,
-    hct: bloodTest.hct,
-    notes: bloodTest.notes ?? ''
+    bun: valueOf('bun'),
+    creatinine: valueOf('creatinine'),
+    sdma: valueOf('sdma'),
+    phosphorus: valueOf('phosphorus'),
+    hct: valueOf('hct'),
+    notes: bloodTest.notes ?? '',
+    hasConfirmedReport: false
   }
 }
 
@@ -96,6 +131,8 @@ export function BloodTestForm({
     handleSubmit,
     setValue,
     getValues,
+    setError,
+    clearErrors,
     formState: { errors, isSubmitting }
   } = useForm<BloodTestFormInput, unknown, BloodTestFormOutput>({
     resolver: zodResolver(bloodTestFormSchema),
@@ -104,6 +141,9 @@ export function BloodTestForm({
 
   // 每個欄位下方的 AI 辨識說明。使用者手動修改該欄後就移除，避免把人工輸入誤標成 AI 辨識
   const [aiNotes, setAiNotes] = useState<Partial<Record<PrefillField, string>>>({})
+  // 由 AI 填入、使用者還沒改過的項目。儲存時標記為 AI_EXTRACTED，並要求先勾選「已核對」
+  const [aiFilled, setAiFilled] = useState<Partial<Record<BloodTestMetric, true>>>({})
+  const hasAiFilledValues = Object.keys(aiFilled).length > 0
   // 檢驗日期預設是今天、不是空白，所以另外記錄「使用者或前一頁辨識是否已經設定過」
   const [isTestDateSet, setIsTestDateSet] = useState(false)
   // 表單一開始的檢驗日期。AI 辨識要等幾秒，結果回來時呼叫的 applyPrefill 可能來自較早的 render，
@@ -113,6 +153,14 @@ export function BloodTestForm({
   // 只有使用者輸入會觸發 register 的 onChange，setValue（AI 預填）不會，所以可以用來區分兩者
   function handleUserEdit(field: PrefillField) {
     if (field === 'testDate') setIsTestDateSet(true)
+    // 「請輸入有效的數字」是送出前另外檢查的，不會隨著重新輸入自動消失，改過就先清掉
+    if (errors[field]?.type === 'badInput') clearErrors(field)
+    setAiFilled((filled) => {
+      if (!(field in filled)) return filled
+      const next = { ...filled }
+      delete next[field as BloodTestMetric]
+      return next
+    })
     setAiNotes((notes) => {
       if (!(field in notes)) return notes
       const next = { ...notes }
@@ -132,6 +180,15 @@ export function BloodTestForm({
       setValue(field as PrefillField, value, options)
     }
     if (plan.values.testDate !== undefined) setIsTestDateSet(true)
+    const filledMetrics = BLOOD_TEST_METRICS.filter((metric) => plan.values[metric] !== undefined)
+    if (filledMetrics.length > 0) {
+      setAiFilled((filled) => ({
+        ...filled,
+        ...Object.fromEntries(filledMetrics.map((metric) => [metric, true]))
+      }))
+      // 新填入的數值還沒核對過，之前的勾選不算數
+      setValue('hasConfirmedReport', false)
+    }
     setAiNotes((notes) => ({ ...notes, ...plan.notes }))
     return Object.keys(plan.values).length
   }
@@ -141,10 +198,43 @@ export function BloodTestForm({
   }, [state.status, router, returnHref])
 
   function onSubmit(values: BloodTestFormOutput) {
-    startTransition(() => {
-      if (bloodTestId) updateAction({ id: bloodTestId, values })
-      else createAction(values)
+    const results = toBloodTestResults(values, aiFilled, bloodTest?.results ?? [])
+    const blockers = findSaveBlockers({
+      resultCount: results.length,
+      hasAiFilledValues,
+      hasConfirmedReport: values.hasConfirmedReport
     })
+    if (blockers.length > 0) {
+      for (const blocker of blockers) setError(blocker.field, { message: blocker.message })
+      return
+    }
+    const payload = {
+      test: {
+        testDate: values.testDate,
+        hospitalName: values.hospitalName,
+        notes: values.notes,
+        results
+      },
+      hasConfirmedReport: values.hasConfirmedReport
+    }
+    startTransition(() => {
+      if (bloodTestId) updateAction({ id: bloodTestId, payload })
+      else createAction(payload)
+    })
+  }
+
+  // 數字欄位填了不是數字的內容時，表單拿到的是空字串，會被當成「未測」存檔，
+  // 所以先檢查瀏覽器的 badInput，有問題就停在這裡，不交給 handleSubmit
+  function submitForm(event: FormEvent<HTMLFormElement>) {
+    const badMetrics = findBadInputMetrics(event.currentTarget)
+    if (badMetrics.length > 0) {
+      event.preventDefault()
+      for (const metric of badMetrics) {
+        setError(metric, { type: 'badInput', message: BAD_NUMBER_INPUT_MESSAGE })
+      }
+      return
+    }
+    return handleSubmit(onSubmit)(event)
   }
 
   return (
@@ -152,10 +242,13 @@ export function BloodTestForm({
       <div className="mb-5 rounded-2xl bg-secondary/80 p-4 text-xs leading-relaxed text-secondary-foreground">
         <div className="flex items-start gap-2.5">
           <Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
-          <p>
-            數值請依醫院報告上標示的單位輸入（BUN/Creatinine/Phosphorus 為 mg/dL，SDMA 為 ug/dL，HCT
-            為 %）。
-          </p>
+          <div className="space-y-1">
+            <p>
+              數值請依醫院報告上標示的單位輸入（BUN/Creatinine/Phosphorus 為 mg/dL，SDMA 為
+              µg/dL，HCT 為 %）。
+            </p>
+            <p>這次沒有驗的項目留白即可，會顯示為「未測」；至少要輸入一個項目。</p>
+          </div>
         </div>
       </div>
       {aiExtraction && !isEditing && (
@@ -164,7 +257,7 @@ export function BloodTestForm({
           onPrefill={applyPrefill}
         />
       )}
-      <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
+      <form onSubmit={submitForm} className="space-y-4" noValidate>
         <OfflineNotice />
         <div className="space-y-1.5">
           <Label htmlFor="testDate">檢驗日期</Label>
@@ -215,7 +308,10 @@ export function BloodTestForm({
             unit="mg/dL"
             placeholder="例：32.5"
             register={register}
-            registerOptions={{ valueAsNumber: true, onChange: () => handleUserEdit('bun') }}
+            registerOptions={{
+              setValueAs: toOptionalNumber,
+              onChange: () => handleUserEdit('bun')
+            }}
             error={errors.bun}
             hint={aiNotes.bun}
           />
@@ -227,7 +323,10 @@ export function BloodTestForm({
             unit="mg/dL"
             placeholder="例：2.1"
             register={register}
-            registerOptions={{ valueAsNumber: true, onChange: () => handleUserEdit('creatinine') }}
+            registerOptions={{
+              setValueAs: toOptionalNumber,
+              onChange: () => handleUserEdit('creatinine')
+            }}
             error={errors.creatinine}
             hint={aiNotes.creatinine}
           />
@@ -236,12 +335,12 @@ export function BloodTestForm({
         <div className="grid grid-cols-2 gap-3">
           <NumberField
             id="sdma"
-            label="SDMA (選填)"
-            unit="ug/dL"
+            label="SDMA"
+            unit="µg/dL"
             placeholder="例：18"
             register={register}
             registerOptions={{
-              setValueAs: (value) => (value === '' ? undefined : Number(value)),
+              setValueAs: toOptionalNumber,
               onChange: () => handleUserEdit('sdma')
             }}
             error={errors.sdma}
@@ -255,7 +354,10 @@ export function BloodTestForm({
             unit="mg/dL"
             placeholder="例：4.6"
             register={register}
-            registerOptions={{ valueAsNumber: true, onChange: () => handleUserEdit('phosphorus') }}
+            registerOptions={{
+              setValueAs: toOptionalNumber,
+              onChange: () => handleUserEdit('phosphorus')
+            }}
             error={errors.phosphorus}
             hint={aiNotes.phosphorus}
           />
@@ -263,12 +365,12 @@ export function BloodTestForm({
 
         <NumberField
           id="hct"
-          label="HCT 紅血球容積比 (選填，貧血評估)"
+          label="HCT 紅血球容積比（貧血評估）"
           unit="%"
           placeholder="例：35"
           register={register}
           registerOptions={{
-            setValueAs: (value) => (value === '' ? undefined : Number(value)),
+            setValueAs: toOptionalNumber,
             onChange: () => handleUserEdit('hct')
           }}
           error={errors.hct}
@@ -280,6 +382,37 @@ export function BloodTestForm({
           <Textarea id="notes" rows={2} maxLength={100} {...register('notes')} />
           {errors.notes && <p className="text-xs text-destructive">{errors.notes.message}</p>}
         </div>
+
+        {errors.root && (
+          <p role="alert" className="text-sm text-destructive">
+            {errors.root.message}
+          </p>
+        )}
+
+        {hasAiFilledValues && (
+          <div className="space-y-1.5 rounded-xl border border-primary/40 bg-secondary/60 p-3">
+            <div className="flex items-start gap-2">
+              <input
+                id="hasConfirmedReport"
+                type="checkbox"
+                className="mt-0.5 size-4 shrink-0"
+                aria-invalid={!!errors.hasConfirmedReport}
+                aria-describedby={
+                  errors.hasConfirmedReport ? 'hasConfirmedReport-error' : undefined
+                }
+                {...register('hasConfirmedReport')}
+              />
+              <label htmlFor="hasConfirmedReport" className="text-sm leading-relaxed">
+                我已對照報告核對所有數值（含 AI 填入的項目）
+              </label>
+            </div>
+            {errors.hasConfirmedReport && (
+              <p id="hasConfirmedReport-error" className="text-xs text-destructive">
+                {errors.hasConfirmedReport.message}
+              </p>
+            )}
+          </div>
+        )}
 
         {state.status === 'error' && (
           <p role="alert" className="text-sm text-destructive">

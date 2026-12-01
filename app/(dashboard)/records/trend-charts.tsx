@@ -16,6 +16,7 @@ import 'chartjs-adapter-date-fns'
 import { Line } from 'react-chartjs-2'
 
 import { getPhosphorusTarget, type WeightFluidTrendPoint } from '@/lib/clinical'
+import { getResultValue, toAnalyteSeries } from '@/lib/blood-test-results'
 import type { BloodTest, CatProfile } from '@/lib/schemas'
 
 ChartJS.register(TimeScale, LinearScale, PointElement, LineElement, Tooltip, Legend)
@@ -204,16 +205,24 @@ export function WeightFluidChart({
   )
 }
 
+// 每個項目只畫有數值的檢驗：未測的不畫成 0，線也直接連到下一個有驗的點（ADR-011）
 export function KidneyMarkersChart({ tests }: { tests: BloodTest[] }) {
-  const hasSdma = tests.some((test) => typeof test.sdma === 'number')
-  const radius = pointRadiusFor(tests.length)
-  const maxCreatinine = Math.max(...tests.map((test) => test.creatinine))
+  const creatinineSeries = toAnalyteSeries(tests, 'CREA')
+  const sdmaSeries = toAnalyteSeries(tests, 'SDMA')
+  const hasSdma = sdmaSeries.length > 0
+  // 期間內可能只驗過其中一項，圖的名稱只列出真的有畫出來的線
+  const chartName = [
+    ...(creatinineSeries.length > 0 ? ['肌酸酐'] : []),
+    ...(hasSdma ? ['SDMA'] : [])
+  ].join('與 ')
+  const radius = pointRadiusFor(Math.max(creatinineSeries.length, sdmaSeries.length))
+  const maxCreatinine = Math.max(0, ...creatinineSeries.map((point) => point.y))
 
   const data: TimeLineData = {
     datasets: [
       {
         label: '肌酸酐 (mg/dL)',
-        data: tests.map((test) => ({ x: test.testDate, y: test.creatinine })),
+        data: creatinineSeries,
         yAxisID: 'y',
         borderColor: COLORS.creatinine,
         backgroundColor: COLORS.creatinine,
@@ -224,7 +233,7 @@ export function KidneyMarkersChart({ tests }: { tests: BloodTest[] }) {
         ? [
             {
               label: 'SDMA (µg/dL)',
-              data: tests.map((test) => ({ x: test.testDate, y: test.sdma ?? null })),
+              data: sdmaSeries,
               yAxisID: 'y1',
               borderColor: COLORS.sdma,
               backgroundColor: COLORS.sdma,
@@ -232,8 +241,7 @@ export function KidneyMarkersChart({ tests }: { tests: BloodTest[] }) {
               // 用不同線型提醒不要拿 SDMA 線去對色帶
               borderDash: [...SDMA_LINE_DASH],
               pointRadius: radius,
-              tension: 0.2,
-              spanGaps: true
+              tension: 0.2
             }
           ]
         : [])
@@ -242,7 +250,7 @@ export function KidneyMarkersChart({ tests }: { tests: BloodTest[] }) {
 
   return (
     <Line
-      aria-label={`肌酸酐${hasSdma ? '與 SDMA ' : ''}趨勢圖，背景色帶為肌酸酐的 IRIS 分期區間，各次數值請見下方血檢清單`}
+      aria-label={`${chartName}趨勢圖，背景色帶為肌酸酐的 IRIS 分期區間，各次數值請見下方血檢清單`}
       data={data}
       plugins={[creatinineBandsPlugin]}
       options={baseOptions({
@@ -278,17 +286,18 @@ export function PhosphorusChart({
   irisStage: CatProfile['irisStage']
 }) {
   const target = getPhosphorusTarget(irisStage)
-  const maxPhosphorus = Math.max(...tests.map((test) => test.phosphorus))
+  const phosphorusSeries = toAnalyteSeries(tests, 'PHOS')
+  const maxPhosphorus = Math.max(0, ...phosphorusSeries.map((point) => point.y))
 
   const data: TimeLineData = {
     datasets: [
       {
         label: '血磷 (mg/dL)',
-        data: tests.map((test) => ({ x: test.testDate, y: test.phosphorus })),
+        data: phosphorusSeries,
         yAxisID: 'y',
         borderColor: COLORS.phosphorus,
         backgroundColor: COLORS.phosphorus,
-        pointRadius: pointRadiusFor(tests.length),
+        pointRadius: pointRadiusFor(phosphorusSeries.length),
         tension: 0.2
       }
     ]
@@ -370,7 +379,7 @@ export function PhosphorusLimitLegend({
 // 腎指標圖下方的圖例：色帶用和圖上相同顏色的色塊對應各期區間，SDMA 用相同的虛線樣式；
 // 判讀注意事項收進可展開的區塊，避免說明文字擠成一大段
 export function KidneyMarkersLegend({ tests }: { tests: BloodTest[] }) {
-  const hasSdma = tests.some((test) => typeof test.sdma === 'number')
+  const hasSdma = tests.some((test) => getResultValue(test, 'SDMA') !== undefined)
   return (
     <div className="space-y-2 text-xs text-muted-foreground">
       <div className="space-y-1">

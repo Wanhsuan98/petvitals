@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({
   getUser: vi.fn<() => Promise<{ data: { user: { id: string } | null } }>>(),
   revalidatePath: vi.fn(),
   result: { data: null, error: null } as QueryResult,
-  updatePayloads: [] as unknown[]
+  rpcCalls: [] as { name: string; params: Record<string, unknown> }[]
 }))
 
 vi.mock('@/lib/supabase/server', () => ({
@@ -17,13 +17,11 @@ vi.mock('@/lib/supabase/server', () => ({
     }
     return {
       auth: { getUser: mocks.getUser },
-      from: () => ({
-        update: (payload: unknown) => {
-          mocks.updatePayloads.push(payload)
-          return builder
-        },
-        delete: () => builder
-      })
+      rpc: (name: string, params: Record<string, unknown>) => {
+        mocks.rpcCalls.push({ name, params })
+        return Promise.resolve(mocks.result)
+      },
+      from: () => ({ delete: () => builder })
     }
   }
 }))
@@ -32,54 +30,95 @@ vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidatePath }))
 import { deleteBloodTestAction, updateBloodTestAction } from './actions'
 
 const recordId = '00000000-0000-4000-8000-000000000001'
-const values = { testDate: '2026-10-10', bun: 30, creatinine: 2.1, phosphorus: 4.4 }
-const row = {
-  id: recordId,
-  pet_id: '00000000-0000-4000-8000-000000000002',
-  test_date: '2026-10-10',
-  hospital_name: null,
-  bun: 30,
-  creatinine: 2.1,
-  sdma: null,
-  phosphorus: 4.4,
-  hct: null,
-  notes: null,
-  created_at: '2026-10-10T00:00:00+00:00'
+// 只驗了肌酸酐和血磷：其他項目「未測」也能存（ADR-011）
+const payload = {
+  test: {
+    testDate: '2026-10-10',
+    results: [
+      { analyte: 'CREA' as const, value: 2.1, source: 'MANUAL' as const },
+      { analyte: 'PHOS' as const, value: 4.4, source: 'MANUAL' as const }
+    ]
+  },
+  hasConfirmedReport: false
 }
 
 beforeEach(() => {
   vi.resetAllMocks()
-  mocks.updatePayloads = []
+  mocks.rpcCalls = []
   mocks.getUser.mockResolvedValue({ data: { user: { id: 'user-1' } } })
-  mocks.result = { data: [row], error: null }
+  mocks.result = { data: recordId, error: null }
 })
 
 describe('updateBloodTestAction', () => {
-  it('saves the edit, never sends pet_id, and refreshes the records page', async () => {
-    const result = await updateBloodTestAction({ status: 'idle' }, { id: recordId, values })
+  it('saves a partial test through save_blood_test without a pet id', async () => {
+    const result = await updateBloodTestAction({ status: 'idle' }, { id: recordId, payload })
     expect(result.status).toBe('success')
-    expect(mocks.updatePayloads[0]).not.toHaveProperty('pet_id')
+    expect(mocks.rpcCalls).toHaveLength(1)
+    const { name, params } = mocks.rpcCalls[0]
+    expect(name).toBe('save_blood_test')
+    expect(params.p_id).toBe(recordId)
+    expect(params.p_pet_id).toBeNull()
+    expect(params.p_results).toEqual([
+      expect.objectContaining({ analyte: 'CREA', value: 2.1, source: 'MANUAL', raw_unit: null }),
+      expect.objectContaining({ analyte: 'PHOS', value: 4.4, source: 'MANUAL' })
+    ])
     expect(mocks.revalidatePath).toHaveBeenCalledWith('/records')
   })
 
   it('reports not found when RLS filters the row out instead of claiming success', async () => {
-    mocks.result = { data: [], error: null }
-    const result = await updateBloodTestAction({ status: 'idle' }, { id: recordId, values })
-    expect(result.status).toBe('error')
+    mocks.result = { data: null, error: { message: 'BLOOD_TEST_NOT_FOUND' } }
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const result = await updateBloodTestAction({ status: 'idle' }, { id: recordId, payload })
+    expect(result).toEqual({
+      status: 'error',
+      message: '找不到這筆血檢紀錄，可能已被刪除或沒有權限，請重新整理頁面'
+    })
     expect(mocks.revalidatePath).not.toHaveBeenCalled()
+    consoleError.mockRestore()
+  })
+
+  it('rejects a test with no results before touching the database', async () => {
+    const result = await updateBloodTestAction(
+      { status: 'idle' },
+      { id: recordId, payload: { ...payload, test: { ...payload.test, results: [] } } }
+    )
+    expect(result.status).toBe('error')
+    expect(mocks.rpcCalls).toHaveLength(0)
+  })
+
+  it('requires confirmation when AI-extracted values are saved', async () => {
+    const aiPayload = {
+      test: {
+        ...payload.test,
+        results: [{ analyte: 'PHOS' as const, value: 4.4, source: 'AI_EXTRACTED' as const }]
+      },
+      hasConfirmedReport: false
+    }
+    const result = await updateBloodTestAction(
+      { status: 'idle' },
+      { id: recordId, payload: aiPayload }
+    )
+    expect(result.status).toBe('error')
+    expect(mocks.rpcCalls).toHaveLength(0)
+
+    const confirmed = await updateBloodTestAction(
+      { status: 'idle' },
+      { id: recordId, payload: { ...aiPayload, hasConfirmedReport: true } }
+    )
+    expect(confirmed.status).toBe('success')
   })
 
   it('rejects invalid input before touching the database', async () => {
-    const result = await updateBloodTestAction({ status: 'idle' }, { id: 'not-a-uuid', values })
+    const result = await updateBloodTestAction({ status: 'idle' }, { id: 'not-a-uuid', payload })
     expect(result.status).toBe('error')
-    expect(mocks.updatePayloads).toHaveLength(0)
+    expect(mocks.rpcCalls).toHaveLength(0)
   })
 
   it('requires a logged-in user', async () => {
     mocks.getUser.mockResolvedValue({ data: { user: null } })
-    const result = await updateBloodTestAction({ status: 'idle' }, { id: recordId, values })
+    const result = await updateBloodTestAction({ status: 'idle' }, { id: recordId, payload })
     expect(result.status).toBe('error')
-    expect(mocks.updatePayloads).toHaveLength(0)
+    expect(mocks.rpcCalls).toHaveLength(0)
   })
 })
 

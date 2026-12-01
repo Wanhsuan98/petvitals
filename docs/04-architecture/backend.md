@@ -87,6 +87,25 @@ exists (
 
 通知中心不新增資料表或變更 RLS。本人 session 查詢既有 `pet_caregivers` 的 PENDING 邀請，沿用接受邀請 action；推播憑證沿用 `push_subscriptions` 及現有 subscribe/unsubscribe API。第一版沒有提醒歷史與已讀資料，見 [ADR-004](../05-decisions/ADR-004-notification-center-mvp.md)。
 
+## 血檢資料結構（ADR-011）
+
+一次檢驗存在 `blood_tests`，每個項目存成 `blood_test_results` 的一列（`20261130000000_add_blood_test_results.sql`）。欄位與規則見 [../02-data-contract/blood-test.md](../02-data-contract/blood-test.md)，決策見 [ADR-011](../05-decisions/ADR-011-kidney-monitoring-data-model.md)。
+
+- **RLS**：`blood_test_results` 自己存一份 `pet_id`，用 `owns_cat_profile` / `is_accepted_caregiver` 判斷，與 `blood_tests` 相同（飼主與 accepted caregiver 都能讀寫刪）。不在政策裡查 `blood_tests`，避免跨表 RLS 互相查詢（見上方的無限遞迴坑）。`pet_id` 由 `(blood_test_id, pet_id)` 複合外鍵保證與所屬檢驗一致。已補 `authenticated`、`service_role` 的 GRANT。
+- **寫入：`save_blood_test(p_id, p_pet_id, p_test_date, p_hospital_name, p_notes, p_results jsonb)`**
+  - `security invoker`：沿用呼叫者的 RLS，權限規則只寫在 policy 一處。
+  - 檢驗與所有結果在同一個交易內寫入；任何一筆結果違反 CHECK 或重複，整次都不存。
+  - `p_id` 為 null 時新增到 `p_pet_id`，有值時編輯（不改 `pet_id`）。RLS 擋下時 update 不會報錯，函式用回傳的 id 判斷，找不到時丟出 `BLOOD_TEST_NOT_FOUND`，資料層轉成 `BloodTestNotFoundError`。
+  - 結果一律整批取代（先刪後寫）。每次儲存都更新 `verified_at`、`verified_by`。
+  - 只 `grant execute` 給 `authenticated`。
+- **讀取**：PostgREST 內嵌 `blood_tests(..., blood_test_results(...))`，一次查出。資料層用 Zod 驗證回傳形狀，不用 `as` 斷言。
+- **過渡期的舊欄位**：`blood_tests.bun` 等 5 個欄位保留一個版本。`save_blood_test` 雙寫舊欄位，讓新程式出問題時可以退回舊程式；trigger `sync_legacy_blood_test_results` 把舊程式寫入的舊欄位同步到 `blood_test_results`，所以 migration 可以比新程式早套用。舊欄位是 null 時只刪除有數值的結果，「只有原始寫法」的結果保留（`20261130010000_keep_raw_only_results_in_legacy_sync.sql`）。之後用另一個 migration 刪除舊欄位、雙寫與 trigger。
+- **上線順序**：
+  1. 在 SQL Editor 套用 migration（最後會比對轉換前後的筆數與數值，不一致時整個中止）。
+  2. 部署新程式。
+  3. 1、2 之間正式站的舊程式照常可用，新增、編輯都會同步到新表。但新程式存的「部分結果」在舊欄位是 null，**舊程式讀到會無法顯示那隻貓的紀錄頁**。新版上線前，部分結果只在測試帳號的貓上測試。
+- **本機驗證方式**（2026-11-30）：用本機 Docker 的 `postgres:18-alpine`，加上 `auth.uid()`、`auth.users` 與角色的簡化版，依序跑完所有 migration 再測試函式、RLS 與 trigger。這不是 Supabase 本身，正式套用前仍要在 Supabase 上確認。
+
 ## AI 功能（規劃中，見 ADR-010）
 
 Status: Planned

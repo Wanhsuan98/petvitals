@@ -26,14 +26,21 @@ const catProfile: CatProfile = {
   subQFluidFrequencyPerDay: 1
 }
 
-function makeBloodTest(index: number, testDate: string, creatinine = 2.0): BloodTest {
+function makeBloodTest(
+  index: number,
+  testDate: string,
+  creatinine = 2.0,
+  results: BloodTest['results'] = [
+    { analyte: 'BUN', value: 30, source: 'MANUAL' },
+    { analyte: 'CREA', value: creatinine, source: 'MANUAL' },
+    { analyte: 'PHOS', value: 4.0, source: 'MANUAL' }
+  ]
+): BloodTest {
   return {
     id: `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
     petId: PET_ID,
     testDate,
-    bun: 30,
-    creatinine,
-    phosphorus: 4.0,
+    results,
     createdAt: `${testDate}T00:00:00.000Z`
   }
 }
@@ -110,5 +117,32 @@ describe('records period filter', () => {
     const html = render([makeBloodTest(1, '2026-03-01', 3.5)])
     expect(html).toContain('這段期間沒有血檢紀錄')
     expect(html).toContain('IRIS 第 3 期範圍')
+  })
+
+  it('uses the newest creatinine even when the newest test did not measure it', () => {
+    mocks.range = 'all'
+    const html = render([
+      makeBloodTest(1, '2026-09-01', 3.5),
+      makeBloodTest(2, '2026-10-01', 0, [{ analyte: 'PHOS', value: 4.0, source: 'MANUAL' }])
+    ])
+    expect(html).toContain('肌酸酐 3.5 mg/dL（2026-09-01）')
+    expect(html).toContain('IRIS 第 3 期範圍')
+  })
+
+  it('names the kidney chart after the lines it actually draws', () => {
+    const html = render([
+      makeBloodTest(1, '2026-10-01', 0, [{ analyte: 'SDMA', value: 20, source: 'MANUAL' }])
+    ])
+    expect(html).toContain('aria-label="SDMA趨勢圖')
+    expect(html).not.toContain('aria-label="肌酸酐')
+  })
+
+  it('shows unmeasured kidney markers as 未測 and skips the phosphorus badge', () => {
+    const html = render([
+      makeBloodTest(1, '2026-10-01', 0, [{ analyte: 'CREA', value: 2.0, source: 'MANUAL' }])
+    ])
+    expect(html).toContain('BUN 未測・Creatinine 2・血磷 未測')
+    expect(html).toContain('這次沒有驗血磷')
+    expect(html).toContain('這段期間沒有驗血磷')
   })
 })

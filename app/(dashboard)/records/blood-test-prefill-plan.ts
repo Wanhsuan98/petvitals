@@ -34,7 +34,7 @@ export function describeMetricPrefill(prefill: MetricPrefill): string {
     case 'filled':
       return `${AI_FILLED_NOTE}（報告上為 ${prefill.sourceLabel ?? '未標示名稱'}，${prefill.unit}）`
     case 'missing':
-      return '未辨識到，請手動輸入'
+      return '未辨識到；報告上有這一項的話請手動輸入，沒有驗就留白'
     case 'no_unit':
       return '報告上沒有標示單位，請對照報告手動輸入'
     case 'unit_mismatch':

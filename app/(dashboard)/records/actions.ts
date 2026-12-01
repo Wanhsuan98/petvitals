@@ -4,15 +4,18 @@ import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 
 import { BloodTestNotFoundError, deleteBloodTest, updateBloodTest } from '@/lib/data/blood-tests'
-import { BloodTestSchema } from '@/lib/schemas'
 import { createClient } from '@/lib/supabase/server'
+
+import {
+  BloodTestPayloadSchema,
+  isMissingReportConfirmation,
+  REPORT_CONFIRMATION_REQUIRED_MESSAGE,
+  type BloodTestPayload
+} from './blood-test-payload'
 
 // petId 與紀錄所屬的貓不讓 client 決定：RLS 只允許飼主或協作者改自己貓的紀錄，
 // 這裡不需要（也不能）接受 client 傳來的 petId
-const bloodTestUpdateSchema = BloodTestSchema.omit({ id: true, petId: true, createdAt: true })
 const recordIdSchema = z.string().uuid()
-
-export type BloodTestUpdateInput = z.output<typeof bloodTestUpdateSchema>
 
 export type UpdateBloodTestState = {
   status: 'idle' | 'error' | 'success'
@@ -40,12 +43,15 @@ function toErrorState(
 
 export async function updateBloodTestAction(
   _prevState: UpdateBloodTestState,
-  input: { id: string; values: BloodTestUpdateInput }
+  input: { id: string; payload: BloodTestPayload }
 ): Promise<UpdateBloodTestState> {
   const id = recordIdSchema.safeParse(input.id)
-  const parsed = bloodTestUpdateSchema.safeParse(input.values)
+  const parsed = BloodTestPayloadSchema.safeParse(input.payload)
   if (!id.success || !parsed.success) {
     return { status: 'error', message: '資料格式有誤，請確認欄位內容後再試一次' }
+  }
+  if (isMissingReportConfirmation(parsed.data)) {
+    return { status: 'error', message: REPORT_CONFIRMATION_REQUIRED_MESSAGE }
   }
 
   const supabase = await createClient()
@@ -55,7 +61,7 @@ export async function updateBloodTestAction(
   if (!user) return { status: 'error', message: '登入狀態已過期，請重新登入' }
 
   try {
-    await updateBloodTest(supabase, id.data, parsed.data)
+    await updateBloodTest(supabase, id.data, parsed.data.test)
   } catch (error) {
     return toErrorState(error, '更新血檢紀錄失敗', '儲存失敗，請稍後再試')
   }

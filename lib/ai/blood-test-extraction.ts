@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-import { BloodTestSchema, isValidCalendarDate } from '@/lib/schemas'
+import { BLOOD_TEST_ANALYTE_SPECS, isValidCalendarDate, type BloodTestAnalyte } from '@/lib/schemas'
 
 // 血檢報告照片的 AI 辨識結果，以及轉成表單預填值的規則。
 // 規格見 docs/02-data-contract/blood-test-extraction.md。這個檔案只放純函式與 Zod schema，
@@ -9,6 +9,15 @@ import { BloodTestSchema, isValidCalendarDate } from '@/lib/schemas'
 
 export const BLOOD_TEST_METRICS = ['bun', 'creatinine', 'sdma', 'phosphorus', 'hct'] as const
 export type BloodTestMetric = (typeof BLOOD_TEST_METRICS)[number]
+
+// 辨識欄位對應的檢驗項目代碼（blood_test_results.analyte）
+export const METRIC_ANALYTES: Record<BloodTestMetric, BloodTestAnalyte> = {
+  bun: 'BUN',
+  creatinine: 'CREA',
+  sdma: 'SDMA',
+  phosphorus: 'PHOS',
+  hct: 'HCT'
+}
 
 // structured output 限制「可為 null 或聯集型別的參數」最多 16 個（API 實測回傳的錯誤訊息），
 // 所以只有數值用 null 表示「沒有」；文字欄位改用空字串，收到後再轉回 null，後續程式不受影響
@@ -73,8 +82,9 @@ function toMetricPrefill(metric: BloodTestMetric, extracted: ExtractedValue): Me
     return { status: 'unit_mismatch', unit: extracted.unit.trim(), expectedUnit: expected }
   }
 
-  // 沿用表單本身的數值範圍（例如肌酸酐大於 0、最多 30），不另外定義一套
-  if (!BloodTestSchema.shape[metric].safeParse(extracted.value).success) {
+  // 沿用資料本身的數值範圍（例如肌酸酐大於 0、最多 30），不另外定義一套
+  const { max } = BLOOD_TEST_ANALYTE_SPECS[METRIC_ANALYTES[metric]]
+  if (extracted.value <= 0 || extracted.value > max) {
     return { status: 'out_of_range', value: extracted.value }
   }
 

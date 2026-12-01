@@ -1,0 +1,94 @@
+import { describe, expect, it } from 'vitest'
+
+import {
+  findLatestResult,
+  formatResultValue,
+  getResultValue,
+  toAnalyteSeries
+} from './blood-test-results'
+import type { BloodTest } from './schemas'
+
+function makeTest(
+  id: string,
+  testDate: string,
+  results: BloodTest['results'],
+  createdAt = `${testDate}T00:00:00.000Z`
+): BloodTest {
+  return { id, petId: '00000000-0000-4000-8000-000000000002', testDate, results, createdAt }
+}
+
+const phos = (value: number): BloodTest['results'][number] => ({
+  analyte: 'PHOS',
+  value,
+  source: 'MANUAL'
+})
+const crea = (value: number): BloodTest['results'][number] => ({
+  analyte: 'CREA',
+  value,
+  source: 'MANUAL'
+})
+
+describe('findLatestResult', () => {
+  it('skips newer tests that did not measure the analyte', () => {
+    const tests = [
+      makeTest('a', '2026-09-01', [phos(5.1), crea(2.0)]),
+      makeTest('b', '2026-10-01', [crea(2.2)])
+    ]
+    const latest = findLatestResult(tests, 'PHOS')
+    expect(latest?.value).toBe(5.1)
+    expect(latest?.test.id).toBe('a')
+  })
+
+  it('does not depend on the input order and prefers the later-created test on the same day', () => {
+    const morning = makeTest('m', '2026-10-01', [phos(4.0)], '2026-10-01T01:00:00.000Z')
+    const evening = makeTest('e', '2026-10-01', [phos(4.8)], '2026-10-01T10:00:00.000Z')
+    expect(findLatestResult([evening, morning], 'PHOS')?.test.id).toBe('e')
+    expect(findLatestResult([morning, evening], 'PHOS')?.test.id).toBe('e')
+  })
+
+  it('ignores raw-only results that have no numeric value', () => {
+    const tests = [
+      makeTest('a', '2026-09-01', [{ analyte: 'SDMA', value: 14, source: 'MANUAL' }]),
+      makeTest('b', '2026-10-01', [{ analyte: 'SDMA', rawValueText: '<0.2', source: 'MANUAL' }])
+    ]
+    expect(findLatestResult(tests, 'SDMA')?.test.id).toBe('a')
+  })
+
+  it('returns undefined when the analyte was never measured', () => {
+    expect(findLatestResult([makeTest('a', '2026-09-01', [crea(2.0)])], 'PHOS')).toBeUndefined()
+  })
+})
+
+describe('formatResultValue', () => {
+  const test = makeTest('a', '2026-09-01', [
+    crea(2.1),
+    { analyte: 'SDMA', rawValueText: '<0.2', source: 'MANUAL' }
+  ])
+
+  it('shows 未測 for an analyte without a row', () => {
+    expect(formatResultValue(test, 'PHOS')).toBe('未測')
+  })
+
+  it('shows the raw text when there is no numeric value', () => {
+    expect(formatResultValue(test, 'SDMA')).toBe('<0.2')
+    expect(getResultValue(test, 'SDMA')).toBeUndefined()
+  })
+
+  it('shows the numeric value otherwise', () => {
+    expect(formatResultValue(test, 'CREA')).toBe('2.1')
+  })
+})
+
+describe('toAnalyteSeries', () => {
+  it('leaves out tests without the analyte instead of plotting 0', () => {
+    const tests = [
+      makeTest('a', '2026-08-01', [phos(4.0)]),
+      makeTest('b', '2026-09-01', [crea(2.0)]),
+      makeTest('c', '2026-10-01', [phos(4.6)])
+    ]
+    expect(toAnalyteSeries(tests, 'PHOS')).toEqual([
+      { x: '2026-08-01', y: 4.0 },
+      { x: '2026-10-01', y: 4.6 }
+    ])
+  })
+})
