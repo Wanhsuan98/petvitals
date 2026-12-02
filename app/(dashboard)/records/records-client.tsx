@@ -28,18 +28,21 @@ import {
   type RecordsPeriod
 } from '@/lib/records-period'
 import { findLatestResult, formatResultValue, getResultValue } from '@/lib/blood-test-results'
+import { describeBloodPressureReading } from '@/lib/blood-pressure'
 import {
   BLOOD_TEST_ANALYTE_SPECS,
   BLOOD_TEST_ANALYTES,
+  type BloodPressureReading,
   type BloodTest,
   type BloodTestAnalyte,
   type CatProfile,
   type DailyCareLog
 } from '@/lib/schemas'
 import { useLocalTime } from '@/lib/use-local-time'
-import { toLocalDateString } from '@/lib/utils'
+import { toLocalDateString, toTaipeiDateString } from '@/lib/utils'
 
 import { deleteBloodTestAction } from './actions'
+import { deleteBloodPressureAction } from './blood-pressure/actions'
 import {
   KidneyMarkersChart,
   InstrumentLegend,
@@ -138,15 +141,127 @@ function BloodTestActions({
   )
 }
 
+// 血壓的日期與時間依裝置本地時間顯示。還沒取得本地時間（SSR 與 hydration 首次渲染）時改用台北日期：
+// 伺服器的時區（例如 UTC）和裝置不同，直接用本地時區算會讓深夜的紀錄落在不同日期，造成 hydration 不一致
+function measuredDate(measuredAt: string, isLocalReady: boolean): string {
+  const date = new Date(measuredAt)
+  return isLocalReady ? toLocalDateString(date) : toTaipeiDateString(date)
+}
+
+function formatMeasuredAt(measuredAt: string, isLocalReady: boolean): string {
+  const date = measuredDate(measuredAt, isLocalReady)
+  if (!isLocalReady) return date
+  const time = new Date(measuredAt).toLocaleTimeString('zh-TW', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false
+  })
+  return `${date} ${time}`
+}
+
+function BloodPressureSection({
+  readings,
+  periodStart,
+  period,
+  isLocalReady,
+  onShowAll
+}: {
+  readings: BloodPressureReading[]
+  periodStart: string | null
+  period: RecordsPeriod
+  isLocalReady: boolean
+  onShowAll: () => void
+}) {
+  // 依裝置本地日期篩選，和血檢清單用同一個時間範圍
+  const periodReadings = readings.filter((reading) =>
+    isOnOrAfter(measuredDate(reading.measuredAt, isLocalReady), periodStart)
+  )
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center justify-between">
+          <span>血壓</span>
+          <Button
+            size="sm"
+            variant="outline"
+            nativeButton={false}
+            render={<Link href={`/records/blood-pressure/new?range=${period}`}>新增血壓</Link>}
+          />
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        {readings.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            尚無血壓紀錄。獸醫幫貓量完血壓後，可以把收縮壓記在這裡。
+          </p>
+        ) : periodReadings.length === 0 ? (
+          // 和血檢清單一樣：期間內沒有、但更早有紀錄時，提供切到「全部」的捷徑
+          <div className="space-y-2">
+            <p className="text-sm text-muted-foreground">這段期間沒有血壓紀錄。</p>
+            {period !== 'all' && (
+              <Button size="sm" variant="outline" onClick={onShowAll}>
+                查看全部紀錄
+              </Button>
+            )}
+          </div>
+        ) : (
+          <ul className="divide-y">
+            {periodReadings.map((reading) => {
+              const { id } = reading
+              const when = formatMeasuredAt(reading.measuredAt, isLocalReady)
+              return (
+                <li key={id} className="space-y-1.5 py-2.5 first:pt-0 last:pb-0">
+                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                    <span className="text-sm text-muted-foreground">{when}</span>
+                    <span className="font-medium tabular-nums">{reading.systolicMmHg} mmHg</span>
+                    {reading.isTreating && <Badge variant="secondary">治療中</Badge>}
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {describeBloodPressureReading(reading)}
+                    {reading.notes ? `・${reading.notes}` : ''}
+                  </p>
+                  {id && (
+                    <div className="flex flex-wrap items-start gap-2 pt-1">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        nativeButton={false}
+                        render={
+                          <Link
+                            href={`/records/blood-pressure/${id}/edit?range=${period}`}
+                            aria-label={`編輯 ${when} 的血壓紀錄`}
+                          >
+                            編輯
+                          </Link>
+                        }
+                      />
+                      <ConfirmDeleteButton
+                        itemLabel={`${when} 的血壓紀錄`}
+                        onDelete={() => deleteBloodPressureAction({ status: 'idle' }, id)}
+                      />
+                    </div>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
 export function RecordsClient({
   catProfile,
   dailyCareLogs,
   bloodTests,
+  bloodPressureReadings,
   serverToday
 }: {
   catProfile: CatProfile
   dailyCareLogs: DailyCareLog[]
   bloodTests: BloodTest[]
+  bloodPressureReadings: BloodPressureReading[]
   // 伺服器端的台北日期：還沒取得裝置本地日期（SSR 與 hydration 首次渲染）時當作篩選基準，
   // 避免圖表與清單先畫出全部資料再縮回去。最多差一天，對「近 N 個月」的篩選沒有影響
   serverToday: string
@@ -237,7 +352,8 @@ export function RecordsClient({
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold">血檢紀錄</h1>
+        {/* 頁面包含照護趨勢、血檢與血壓，標題不只寫「血檢」 */}
+        <h1 className="text-xl font-semibold">健康紀錄</h1>
         <div className="flex gap-2">
           <Button
             size="sm"
@@ -335,6 +451,14 @@ export function RecordsClient({
           )}
         </CardContent>
       </Card>
+
+      <BloodPressureSection
+        readings={bloodPressureReadings}
+        periodStart={periodStart}
+        period={period}
+        isLocalReady={localTime !== null}
+        onShowAll={() => changePeriod('all')}
+      />
 
       <section className="space-y-2">
         <div className="flex items-baseline justify-between gap-2">

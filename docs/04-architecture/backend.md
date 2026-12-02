@@ -106,6 +106,14 @@ exists (
   3. 1、2 之間正式站的舊程式照常可用，新增、編輯都會同步到新表。但新程式存的「部分結果」在舊欄位是 null，**舊程式讀到會無法顯示那隻貓的紀錄頁**。新版上線前，部分結果只在測試帳號的貓上測試。
 - **本機驗證方式**（2026-11-30）：用本機 Docker 的 `postgres:18-alpine`，加上 `auth.uid()`、`auth.users` 與角色的簡化版，依序跑完所有 migration 再測試函式、RLS 與 trigger。這不是 Supabase 本身，正式套用前仍要在 Supabase 上確認。
 
+## 血壓紀錄（ADR-011 第 3a 步）
+
+`blood_pressure_readings`（`20261202000000_add_blood_pressure_readings.sql`），欄位與規則見 [../02-data-contract/blood-pressure.md](../02-data-contract/blood-pressure.md)。
+
+- **RLS**：`owns_cat_profile` / `is_accepted_caregiver`，與 `blood_test_results` 相同（飼主與 accepted caregiver 都能讀寫刪）。已補 `authenticated`、`service_role` 的 GRANT。
+- **上線順序**：只新增資料表、不動既有資料表，migration 可以比新程式早套用，正式站的舊程式不受影響。
+- **本機驗證**（2026-12-02）：同上方的 Docker postgres 做法，依序套用全部 26 個 migration 後，用飼主、accepted caregiver、pending caregiver、無關使用者四種身分測過讀寫刪；也測過欄位 check、刪除貓咪時連帶刪除，以及 migration 重複執行。
+
 ## AI 功能（規劃中，見 ADR-010）
 
 Status: Planned

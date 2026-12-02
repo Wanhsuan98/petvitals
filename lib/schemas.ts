@@ -258,9 +258,61 @@ export const AI_ATTEMPT_LIMITS: Record<AiFeature, number> = {
   CARE_SUMMARY: 15
 }
 
+// ==========================================
+// 8. 血壓紀錄 Schema（ADR-011 第 3a 步，見 docs/02-data-contract/blood-pressure.md）
+// 只記收縮壓：IRIS 子分期只看收縮壓，貓最常用的都卜勒也量不準舒張壓。
+// 多次量測記平均值與次數，和獸醫病歷的寫法一致（使用者決定，2026-12-02）
+// ==========================================
+export const BLOOD_PRESSURE_METHODS = ['DOPPLER', 'OSCILLOMETRIC', 'UNKNOWN'] as const
+export type BloodPressureMethod = (typeof BLOOD_PRESSURE_METHODS)[number]
+
+export const BLOOD_PRESSURE_SETTINGS = ['CLINIC', 'HOME'] as const
+export type BloodPressureSetting = (typeof BLOOD_PRESSURE_SETTINGS)[number]
+
+// 只擋打錯字，不是判讀門檻（暫定，待獸醫確認）；migration 的 check 也有一份，調整時兩邊要一起改
+export const SYSTOLIC_MMHG_RANGE = { min: 50, max: 350 } as const
+
+// 裝置與伺服器的時鐘可能差幾分鐘，「剛剛量的」不要被當成未來時間擋掉
+const MEASURED_AT_CLOCK_TOLERANCE_MS = 10 * 60 * 1000
+
+export const MEASURED_AT_IN_FUTURE_MESSAGE = '測量時間不能晚於現在'
+
+// 讀取用：只檢查資料的形狀。「不能晚於現在」這類輸入規則只放在寫入用的 schema，
+// 否則資料庫裡一筆異常資料（例如在 SQL Editor 打錯日期）就會讓整個紀錄頁讀取失敗
+export const BloodPressureReadingSchema = z.object({
+  id: z.string().uuid().optional(),
+  petId: z.string().uuid(),
+  measuredAt: z.string().datetime(),
+  systolicMmHg: z
+    .number({ error: '請輸入收縮壓' })
+    .int('請四捨五入到整數')
+    .min(SYSTOLIC_MMHG_RANGE.min, `收縮壓最低 ${SYSTOLIC_MMHG_RANGE.min} mmHg，請確認是否打錯`)
+    .max(SYSTOLIC_MMHG_RANGE.max, `收縮壓最高 ${SYSTOLIC_MMHG_RANGE.max} mmHg，請確認是否打錯`),
+  readingCount: z.number().int('請輸入整數').min(1, '至少 1 次').max(20, '最多 20 次').optional(),
+  method: z.enum(BLOOD_PRESSURE_METHODS).default('UNKNOWN'),
+  setting: z.enum(BLOOD_PRESSURE_SETTINGS).default('CLINIC'),
+  isTreating: z.boolean().default(false),
+  notes: z.string().trim().max(200, '備註上限 200 字').optional(),
+  createdAt: z.string().datetime().optional()
+})
+
+// 新增與編輯時由使用者提供的欄位；petId 由伺服器依登入者的貓決定
+export const BloodPressureWriteSchema = BloodPressureReadingSchema.omit({
+  id: true,
+  petId: true,
+  createdAt: true
+}).extend({
+  measuredAt: BloodPressureReadingSchema.shape.measuredAt.refine(
+    (text) => new Date(text).getTime() <= Date.now() + MEASURED_AT_CLOCK_TOLERANCE_MS,
+    MEASURED_AT_IN_FUTURE_MESSAGE
+  )
+})
+export type BloodPressureWriteInput = z.output<typeof BloodPressureWriteSchema>
+
 export type CatProfile = z.infer<typeof CatProfileSchema>
 export type DailyCareLog = z.infer<typeof DailyCareLogSchema>
 export type BloodTest = z.output<typeof StoredBloodTestSchema>
 export type PetCaregiver = z.infer<typeof PetCaregiverSchema>
 export type ReminderSchedule = z.infer<typeof ReminderScheduleSchema>
 export type PushSubscriptionRecord = z.infer<typeof PushSubscriptionSchema>
+export type BloodPressureReading = z.output<typeof BloodPressureReadingSchema>

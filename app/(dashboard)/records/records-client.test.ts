@@ -2,7 +2,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { BloodTest, CatProfile } from '@/lib/schemas'
+import type { BloodPressureReading, BloodTest, CatProfile } from '@/lib/schemas'
 
 const mocks = vi.hoisted(() => ({ range: null as string | null }))
 
@@ -10,6 +10,7 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(mocks.range === null ? '' : `range=${mocks.range}`)
 }))
 vi.mock('./actions', () => ({ deleteBloodTestAction: vi.fn() }))
+vi.mock('./blood-pressure/actions', () => ({ deleteBloodPressureAction: vi.fn() }))
 
 import { RecordsClient } from './records-client'
 
@@ -51,12 +52,13 @@ const recentTests = Array.from({ length: 15 }, (_, index) => {
   return makeBloodTest(index + 1, date.toISOString().slice(0, 10))
 })
 
-function render(bloodTests: BloodTest[]) {
+function render(bloodTests: BloodTest[], bloodPressureReadings: BloodPressureReading[] = []) {
   return renderToStaticMarkup(
     createElement(RecordsClient, {
       catProfile,
       dailyCareLogs: [],
       bloodTests,
+      bloodPressureReadings,
       serverToday: '2026-10-29'
     })
   )
@@ -144,5 +146,69 @@ describe('records period filter', () => {
     expect(html).toContain('BUN 未測・Creatinine 2・血磷 未測')
     expect(html).toContain('這次沒有驗血磷')
     expect(html).toContain('這段期間沒有驗血磷')
+  })
+})
+
+function makeReading(
+  index: number,
+  measuredAt: string,
+  overrides: Partial<BloodPressureReading> = {}
+): BloodPressureReading {
+  return {
+    id: `00000000-0000-4000-9000-${String(index).padStart(12, '0')}`,
+    petId: PET_ID,
+    measuredAt,
+    systolicMmHg: 152,
+    method: 'DOPPLER',
+    setting: 'CLINIC',
+    isTreating: false,
+    ...overrides
+  }
+}
+
+describe('blood pressure section', () => {
+  it('invites the first reading when there is none', () => {
+    const html = render([])
+    expect(html).toContain('尚無血壓紀錄')
+    expect(html).toContain('href="/records/blood-pressure/new?range=6m"')
+  })
+
+  it('lists readings in the period with the treating note and keeps the period on edit links', () => {
+    const html = render(
+      [],
+      [
+        makeReading(1, '2026-10-20T02:00:00.000Z', {
+          readingCount: 5,
+          isTreating: true,
+          notes: '有點緊張'
+        }),
+        makeReading(2, '2026-01-10T02:00:00.000Z', { systolicMmHg: 140 })
+      ]
+    )
+    expect(html).toContain('152 mmHg')
+    expect(html).toContain('治療中')
+    expect(html).toContain('平均 5 次・都卜勒・在醫院量・有點緊張')
+    expect(html).toContain(
+      'href="/records/blood-pressure/00000000-0000-4000-9000-000000000001/edit?range=6m"'
+    )
+    // 近 6 個月以外的紀錄不顯示
+    expect(html).not.toContain('140 mmHg')
+  })
+
+  it('uses the Taipei date before the device time is known, so late-night readings do not shift a day', () => {
+    // UTC 10/19 16:30 是台北 10/20 00:30
+    const html = render([], [makeReading(1, '2026-10-19T16:30:00.000Z')])
+    expect(html).toContain('2026-10-20')
+    expect(html).not.toContain('2026-10-19')
+  })
+
+  it('offers to show every reading when the period has none', () => {
+    const html = render([], [makeReading(1, '2026-01-10T02:00:00.000Z')])
+    expect(html).toContain('這段期間沒有血壓紀錄')
+    expect(html.match(/查看全部紀錄/g)).toHaveLength(1)
+  })
+
+  it('titles the page as health records, not only blood tests', () => {
+    expect(render([])).toContain('>健康紀錄</h1>')
   })
 })
