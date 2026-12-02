@@ -49,13 +49,33 @@ export function formatResultValue(
   return result.value !== undefined ? String(result.value) : (result.rawValueText ?? '未測')
 }
 
+// 趨勢圖的一個資料點。儀器、參考區間、醫院用在點的形狀與提示框（ADR-011 決策 6）
+export type AnalytePoint = {
+  x: string
+  y: number
+  instrument?: string
+  referenceRangeText?: string
+  rawUnit?: string
+  hospitalName?: string
+}
+
 // 趨勢圖用：依時間排序後只留有數值的點，未測的檢驗不畫成 0，也不讓線斷開
 export function toAnalyteSeries(
   testsOldestFirst: readonly BloodTest[],
   analyte: BloodTestAnalyte
-): { x: string; y: number }[] {
+): AnalytePoint[] {
   return testsOldestFirst.flatMap((test) => {
-    const value = getResultValue(test, analyte)
-    return value === undefined ? [] : [{ x: test.testDate, y: value }]
+    const result = findResult(test, analyte)
+    if (result?.value === undefined) return []
+    return [
+      {
+        x: test.testDate,
+        y: result.value,
+        ...(result.instrument && { instrument: result.instrument }),
+        ...(result.referenceRangeText && { referenceRangeText: result.referenceRangeText }),
+        ...(result.rawUnit && { rawUnit: result.rawUnit }),
+        ...(test.hospitalName && { hospitalName: test.hospitalName })
+      }
+    ]
   })
 }

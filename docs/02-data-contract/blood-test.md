@@ -43,7 +43,7 @@ Migration: `20261130000000_add_blood_test_results.sql`
 
 - `value` 與 `rawValueText` 至少要有一個。只有 `rawValueText`（例如報告寫「<0.2」、或使用者沒有換算單位）時，畫面顯示原始寫法，但**不畫進趨勢圖、也不用於判讀**。
 - 資料庫另有 `pet_id`，以 `(blood_test_id, pet_id)` 複合外鍵指向 `blood_tests`，保證結果一定屬於同一隻貓；RLS 直接用 `pet_id` 判斷。
-- 表單可以編輯所有欄位（第 2b 階段起）；AI 辨識帶入原始資料在第 2c 階段（ADR-011）。`referenceLow`、`referenceHigh` 不在表單上直接輸入，由參考區間原文解析，見下方「表單如何轉成結果」。
+- 表單可以編輯所有欄位（第 2b 階段起）；AI 辨識也會一併帶入原始資料（第 2c 階段起，見 [blood-test-extraction.md](./blood-test-extraction.md)）。`referenceLow`、`referenceHigh` 不在表單上直接輸入，由參考區間原文解析，見下方「表單如何轉成結果」。
 
 ### 項目與標準單位
 

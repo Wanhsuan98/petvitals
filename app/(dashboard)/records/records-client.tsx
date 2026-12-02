@@ -42,6 +42,7 @@ import { toLocalDateString } from '@/lib/utils'
 import { deleteBloodTestAction } from './actions'
 import {
   KidneyMarkersChart,
+  InstrumentLegend,
   KidneyMarkersLegend,
   PhosphorusChart,
   PhosphorusLimitLegend,
@@ -53,6 +54,10 @@ function formatStageNumber(stage: CatProfile['irisStage']): string {
 }
 
 const BLOOD_TEST_PAGE_SIZE = 10
+
+// 各張趨勢圖畫的項目，儀器圖例要用同一組
+const KIDNEY_CHART_ANALYTES = ['CREA', 'SDMA'] as const
+const PHOSPHORUS_CHART_ANALYTES = ['PHOS'] as const
 
 // 腎指標一律列出，沒驗的顯示「未測」，讓使用者分得出「沒驗」和「忘了填」；
 // 其他項目只列出有驗的，避免一排「未測」
@@ -291,6 +296,7 @@ export function RecordsClient({
             <>
               <KidneyMarkersChart tests={periodBloodTests} />
               <KidneyMarkersLegend tests={periodBloodTests} />
+              <InstrumentLegend tests={periodBloodTests} analytes={KIDNEY_CHART_ANALYTES} />
             </>
           ) : periodBloodTests.length > 0 ? (
             <p className="text-sm text-muted-foreground">這段期間沒有驗肌酸酐或 SDMA。</p>
@@ -316,6 +322,7 @@ export function RecordsClient({
                 irisStage={catProfile.irisStage}
                 stageLabel={formatStageNumber(catProfile.irisStage)}
               />
+              <InstrumentLegend tests={periodBloodTests} analytes={PHOSPHORUS_CHART_ANALYTES} />
             </>
           ) : periodBloodTests.length > 0 ? (
             <p className="text-sm text-muted-foreground">這段期間沒有驗血磷。</p>
