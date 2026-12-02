@@ -36,19 +36,22 @@ type ExtractedResult = {
 }
 
 type BloodTestExtraction = {
-  isBloodTestReport: boolean // 照片不是血檢報告（例如拍到貓）時為 false，其餘欄位全部 null
+  isBloodTestReport: boolean // 照片不是血檢報告（例如拍到貓）時為 false，results 為空陣列
   testDate: string | null // YYYY-MM-DD；報告上只有民國年時換算成西元
   hospitalName: string | null
-  // 以項目代碼為鍵，13 個項目都有，見 blood-test.md 的項目表
-  BUN: ExtractedResult
-  CREA: ExtractedResult
-  // …SDMA、PHOS、HCT、K、TCA、ICA、ALB、NA、CL、TCO2、HCO3
+  // 只列出報告上有的項目，analyte 是項目代碼（見 blood-test.md 的項目表）；沒列出的項目視為未辨識到
+  results: (ExtractedResult & { analyte: BloodTestAnalyte })[]
 }
 ```
 
-**模型實際輸出的格式（wire format）與上面的型別不同**：structured output 限制「可為 null 或聯集型別的參數」最多 16 個，超過時 API 直接回 400（2026-11-27 實測，原本的設計有 17 個）。所以只有 13 個項目的 `value` 用 `null` 表示「沒有」（共 13 個聯集參數），其餘文字欄位一律用空字串，Zod 驗證時再轉回 `null`，上面的型別是轉換後的結果。單元測試會檢查 JSON schema 的聯集參數不超過 16 個。
+**為什麼用 `results` 陣列**：structured output 有兩個 schema 限制，超過時 API 直接回 400：
 
-Prompt 要求：看不清楚、找不到的項目，數值回 `null`、文字回空字串，不推測；同一項目出現多次（例如前後兩次檢驗並列）時取最新日期那一欄；不做單位換算；TCO₂ 與 HCO₃⁻ 是不同項目，報告只有其中一個時另一個不填；總鈣與游離鈣分開。
+- 「可為 null 或聯集型別的參數」最多 16 個（2026-11-27 實測）。
+- 編譯出的語法不能太大（「The compiled grammar is too large」，2026-12-02 實測）。2c 一開始讓 13 個項目各一個 7 欄位的物件（共 91 個欄位），就踩到這個限制。
+
+改成陣列後只有一份項目定義，聯集參數只有 `value` 一個，模型也不必為沒驗的項目輸出一堆空值。文字欄位一律用空字串表示「沒有」，Zod 驗證時再轉回 `null`，上面的型別是轉換後的結果。單元測試會檢查聯集參數不超過 16 個；語法大小無法在本機檢查，schema 改大時要實際呼叫一次 API 確認。
+
+Prompt 要求：找不到或不確定是哪一項的不列，不推測；數值看不清楚時 `value` 回 `null`；同一項目出現多次（例如前後兩次檢驗並列）時只列一筆，取最新日期那一欄（模型仍列了兩筆時，程式取第一筆）；`measuredAt` 用空格代替 `T` 時程式一併接受；不做單位換算；TCO₂ 與 HCO₃⁻ 是不同項目，報告只有其中一個時另一個不填；總鈣與游離鈣分開。
 
 ## 轉成表單預填值
 

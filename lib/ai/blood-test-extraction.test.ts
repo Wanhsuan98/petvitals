@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest'
 
 import { BLOOD_TEST_ANALYTES } from '@/lib/schemas'
 
+import type { BloodTestAnalyte } from '@/lib/schemas'
+
 import {
   BloodTestExtractionSchema,
-  mapAnalytes,
   toBloodTestPrefill,
   type BloodTestExtraction,
   type ExtractedResult
@@ -28,12 +29,15 @@ function result(value: number, unit: string, sourceLabel: string): ExtractedResu
   return { ...EMPTY, value, rawValueText: String(value), unit, sourceLabel }
 }
 
-function makeExtraction(overrides: Partial<BloodTestExtraction> = {}): BloodTestExtraction {
-  return {
+// 測試用的寫法：項目代碼當鍵，比較好讀；轉成模型實際輸出的 results 陣列（沒給的項目不列）
+type ExtractionInput = Omit<BloodTestExtraction, 'results'> &
+  Partial<Record<BloodTestAnalyte, ExtractedResult>>
+
+function makeExtraction(overrides: Partial<ExtractionInput> = {}): BloodTestExtraction {
+  const input: ExtractionInput = {
     isBloodTestReport: true,
     testDate: '2026-11-20',
     hospitalName: '安家貓專科動物醫院',
-    ...mapAnalytes(() => EMPTY),
     BUN: result(32.5, 'mg/dL', 'BUN'),
     CREA: {
       ...result(2.1, 'mg/dL', 'CREA'),
@@ -45,6 +49,15 @@ function makeExtraction(overrides: Partial<BloodTestExtraction> = {}): BloodTest
     PHOS: result(4.6, 'mg/dL', 'PHOS'),
     HCT: result(35, '%', 'HCT'),
     ...overrides
+  }
+  return {
+    isBloodTestReport: input.isBloodTestReport,
+    testDate: input.testDate,
+    hospitalName: input.hospitalName,
+    results: BLOOD_TEST_ANALYTES.flatMap((analyte) => {
+      const extracted = input[analyte]
+      return extracted ? [{ analyte, ...extracted }] : []
+    })
   }
 }
 
@@ -172,12 +185,14 @@ describe('toBloodTestPrefill', () => {
       makeExtraction({
         K: { ...result(4.2, 'mmol/L', 'K'), measuredAt: '2026-11-28T09:00' },
         NA: { ...result(152, 'mmol/L', 'Na'), measuredAt: '2026/11/20 09:00' },
+        TCO2: { ...result(20, 'mmol/L', 'TCO2'), measuredAt: '2026-11-20 09:00' },
         CL: { ...result(118, 'mmol/L', 'Cl'), instrument: '儀'.repeat(50) }
       }),
       TODAY
     )
     expect(prefill.analytes.K.details?.measuredAt).toBe('')
     expect(prefill.analytes.NA.details?.measuredAt).toBe('')
+    expect(prefill.analytes.TCO2.details?.measuredAt).toBe('2026-11-20T09:00')
     expect(prefill.analytes.CL.details?.instrument).toHaveLength(40)
   })
 
@@ -214,14 +229,27 @@ describe('toBloodTestPrefill', () => {
 })
 
 describe('BloodTestExtractionSchema', () => {
-  it('rejects output missing an analyte', () => {
-    const withoutHct: Partial<BloodTestExtraction> = { ...makeExtraction() }
-    delete withoutHct.HCT
-    expect(BloodTestExtractionSchema.safeParse(withoutHct).success).toBe(false)
+  it('rejects an unknown analyte code', () => {
+    const extraction = makeExtraction()
+    const results = [...extraction.results, { ...EMPTY, analyte: 'GLU' }]
+    expect(BloodTestExtractionSchema.safeParse({ ...extraction, results }).success).toBe(false)
+  })
+
+  it('uses the first entry when the model lists an analyte twice', () => {
+    const extraction = makeExtraction({ PHOS: undefined })
+    extraction.results.push(
+      { analyte: 'PHOS', ...result(4.6, 'mg/dL', 'P') },
+      { analyte: 'PHOS', ...result(5.1, 'mg/dL', 'P') }
+    )
+    expect(toBloodTestPrefill(extraction, TODAY).analytes.PHOS.value).toEqual({
+      status: 'filled',
+      value: 4.6
+    })
   })
 })
 
-// API 限制 structured output 的聯集型別參數最多 16 個，超過會直接回 400（實測踩過）
+// API 限制 structured output 的聯集型別參數最多 16 個，超過會直接回 400（實測踩過）。
+// 「編譯出的語法太大」的限制無法在本機檢查，schema 改大時要實際呼叫一次 API 確認
 function countUnionParameters(schema: unknown): number {
   if (typeof schema !== 'object' || schema === null) return 0
   const isUnion =
@@ -234,10 +262,10 @@ function countUnionParameters(schema: unknown): number {
 }
 
 describe('BLOOD_TEST_EXTRACTION_JSON_SCHEMA', () => {
-  it('asks for every analyte and stays within the structured output union parameter limit', () => {
-    const required = BLOOD_TEST_EXTRACTION_JSON_SCHEMA.required
-    expect(required).toEqual(expect.arrayContaining([...BLOOD_TEST_ANALYTES]))
-    expect(countUnionParameters(BLOOD_TEST_EXTRACTION_JSON_SCHEMA)).toBe(13)
+  it('offers every analyte code and stays within the structured output union parameter limit', () => {
+    const json = JSON.stringify(BLOOD_TEST_EXTRACTION_JSON_SCHEMA)
+    for (const analyte of BLOOD_TEST_ANALYTES) expect(json).toContain(`"${analyte}"`)
+    expect(countUnionParameters(BLOOD_TEST_EXTRACTION_JSON_SCHEMA)).toBe(1)
     expect(countUnionParameters(BLOOD_TEST_EXTRACTION_JSON_SCHEMA)).toBeLessThanOrEqual(
       MAX_UNION_PARAMETERS
     )
@@ -257,12 +285,14 @@ describe('BLOOD_TEST_EXTRACTION_JSON_SCHEMA', () => {
       isBloodTestReport: true,
       testDate: '',
       hospitalName: ' ',
-      ...mapAnalytes(() => blank),
-      PHOS: { ...blank, value: 4.6, rawValueText: '4.6', sourceLabel: 'P' }
+      results: [
+        { ...blank, analyte: 'CREA', value: 2.1 },
+        { ...blank, analyte: 'PHOS', value: 4.6, rawValueText: '4.6', sourceLabel: 'P' }
+      ]
     })
     expect(parsed.testDate).toBe(null)
     expect(parsed.hospitalName).toBe(null)
-    expect(parsed.CREA.unit).toBe(null)
+    expect(parsed.results[0]?.unit).toBe(null)
     expect(toBloodTestPrefill(parsed, TODAY).analytes.PHOS.value).toEqual({ status: 'no_unit' })
   })
 })

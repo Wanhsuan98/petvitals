@@ -1,14 +1,20 @@
 import { z } from 'zod'
 
-import { BLOOD_TEST_ANALYTE_SPECS, isValidCalendarDate, type BloodTestAnalyte } from '@/lib/schemas'
+import {
+  BLOOD_TEST_ANALYTE_SPECS,
+  BLOOD_TEST_ANALYTES,
+  isValidCalendarDate,
+  type BloodTestAnalyte
+} from '@/lib/schemas'
 
 // 血檢報告照片的 AI 辨識結果，以及轉成表單預填值的規則。
 // 規格見 docs/02-data-contract/blood-test-extraction.md。這個檔案只放純函式與 Zod schema，
 // 不呼叫 API，前後端都可以引用，也方便單元測試。
 // 給模型的 prompt 與 JSON schema 放在 blood-test-extraction-prompt.ts（伺服器端專用），不打包進瀏覽器
 
-// structured output 限制「可為 null 或聯集型別的參數」最多 16 個（API 實測回傳的錯誤訊息）。
-// 13 個項目的數值各用一個 null，其餘文字欄位一律用空字串表示「沒有」，收到後再轉回 null
+// 模型只列出報告上有的項目（results 陣列），每筆用 analyte 標明是哪一項。
+// 不用「13 個項目各一個物件」：structured output 編譯出的語法會太大，API 直接回 400（2026-12-02 實測）。
+// 文字欄位用空字串表示「沒有」，收到後再轉回 null（見 blood-test-extraction-prompt.ts）
 const blankAsNull = z.string().transform((text) => (text.trim() === '' ? null : text.trim()))
 
 const ExtractedResultSchema = z.object({
@@ -27,19 +33,7 @@ export const BloodTestExtractionSchema = z.object({
   isBloodTestReport: z.boolean(),
   testDate: blankAsNull,
   hospitalName: blankAsNull,
-  BUN: ExtractedResultSchema,
-  CREA: ExtractedResultSchema,
-  SDMA: ExtractedResultSchema,
-  PHOS: ExtractedResultSchema,
-  HCT: ExtractedResultSchema,
-  K: ExtractedResultSchema,
-  TCA: ExtractedResultSchema,
-  ICA: ExtractedResultSchema,
-  ALB: ExtractedResultSchema,
-  NA: ExtractedResultSchema,
-  CL: ExtractedResultSchema,
-  TCO2: ExtractedResultSchema,
-  HCO3: ExtractedResultSchema
+  results: z.array(ExtractedResultSchema.extend({ analyte: z.enum(BLOOD_TEST_ANALYTES) }))
 })
 
 export type BloodTestExtraction = z.infer<typeof BloodTestExtractionSchema>
@@ -109,9 +103,11 @@ function clip(text: string | null, max: number): string {
   return text ? text.slice(0, max) : ''
 }
 
-// 檢驗時間：只接受 YYYY-MM-DDTHH:mm（表單 datetime-local 的格式），日期要存在、不能晚於今天
-function toMeasuredAt(text: string | null, today: string): string {
-  if (!text || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(text)) return ''
+// 檢驗時間：轉成 YYYY-MM-DDTHH:mm（表單 datetime-local 的格式），日期要存在、不能晚於今天。
+// 模型偶爾用空格代替 T（「2026-11-20 10:15」），一併接受
+function toMeasuredAt(raw: string | null, today: string): string {
+  if (!raw || !/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}$/.test(raw)) return ''
+  const text = raw.replace(' ', 'T')
   const date = text.slice(0, 10)
   const [hours, minutes] = text.slice(11).split(':').map(Number)
   if (!isValidCalendarDate(date) || date > today || hours > 23 || minutes > 59) return ''
@@ -222,9 +218,15 @@ export function toBloodTestPrefill(
   today: string
 ): BloodTestPrefill {
   const isReport = extraction.isBloodTestReport
-  const analytes = mapAnalytes((analyte) =>
-    isReport ? toAnalytePrefill(analyte, extraction[analyte], today) : MISSING
-  )
+  // 同一個項目列了不只一筆時取第一筆（prompt 要求每個項目最多一筆，取日期最新的那一欄）
+  const found = new Map<BloodTestAnalyte, ExtractedResult>()
+  for (const { analyte, ...result } of extraction.results) {
+    if (!found.has(analyte)) found.set(analyte, result)
+  }
+  const analytes = mapAnalytes((analyte) => {
+    const result = found.get(analyte)
+    return isReport && result ? toAnalytePrefill(analyte, result, today) : MISSING
+  })
 
   return {
     isBloodTestReport: isReport,
