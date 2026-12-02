@@ -34,6 +34,11 @@ const APPETITE_OPTIONS = [
   { value: 'FORCE_FEED', label: '需強制餵食' }
 ] as const
 
+// 選單收合時顯示的文字：沒有傳入時 Select 會直接顯示代碼（例如「NORMAL」）
+function getAppetiteLabel(value: unknown): string {
+  return APPETITE_OPTIONS.find((option) => option.value === value)?.label ?? '請選擇食慾狀態'
+}
+
 const dailyCareLogFormSchema = DailyCareLogSchema.omit({
   id: true,
   petId: true,
@@ -185,7 +190,7 @@ export function DailyCareLogForm({
           render={({ field }) => (
             <Select name={field.name} value={field.value} onValueChange={field.onChange}>
               <SelectTrigger id="appetiteLevel" className="w-full">
-                <SelectValue placeholder="請選擇食慾狀態" />
+                <SelectValue placeholder="請選擇食慾狀態">{getAppetiteLabel}</SelectValue>
               </SelectTrigger>
               <SelectContent>
                 {APPETITE_OPTIONS.map((option) => (

@@ -25,6 +25,11 @@ const TYPE_OPTIONS = [
   { value: 'DAILY_LOG', label: '每日打卡' }
 ] as const
 
+// 選單收合時顯示的文字：沒有傳入時 Select 會直接顯示代碼（例如「FLUID」）
+function getTypeLabel(value: unknown): string {
+  return TYPE_OPTIONS.find((option) => option.value === value)?.label ?? '請選擇提醒類型'
+}
+
 const HOUR_OPTIONS = Array.from({ length: 24 }, (_, hour) => String(hour).padStart(2, '0'))
 // 分鐘只列 5 的倍數：cron 只在每個 5 分鐘整數點比對排程，原生 <input type="time"> 的
 // step 屬性在手機瀏覽器（尤其 iOS Safari）上不保證生效，改用下拉選單從源頭排除非法選項
@@ -81,7 +86,7 @@ export function ReminderScheduleForm() {
           render={({ field }) => (
             <Select name={field.name} value={field.value} onValueChange={field.onChange}>
               <SelectTrigger id="type" className="w-full">
-                <SelectValue placeholder="請選擇提醒類型" />
+                <SelectValue placeholder="請選擇提醒類型">{getTypeLabel}</SelectValue>
               </SelectTrigger>
               <SelectContent>
                 {TYPE_OPTIONS.map((option) => (
