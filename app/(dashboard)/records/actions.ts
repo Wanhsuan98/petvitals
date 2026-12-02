@@ -3,7 +3,12 @@
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 
-import { BloodTestNotFoundError, deleteBloodTest, updateBloodTest } from '@/lib/data/blood-tests'
+import {
+  BloodTestNotFoundError,
+  deleteBloodTest,
+  getBloodTest,
+  updateBloodTest
+} from '@/lib/data/blood-tests'
 import { createClient } from '@/lib/supabase/server'
 
 import {
@@ -50,9 +55,6 @@ export async function updateBloodTestAction(
   if (!id.success || !parsed.success) {
     return { status: 'error', message: '資料格式有誤，請確認欄位內容後再試一次' }
   }
-  if (isMissingReportConfirmation(parsed.data)) {
-    return { status: 'error', message: REPORT_CONFIRMATION_REQUIRED_MESSAGE }
-  }
 
   const supabase = await createClient()
   const {
@@ -61,6 +63,12 @@ export async function updateBloodTestAction(
   if (!user) return { status: 'error', message: '登入狀態已過期，請重新登入' }
 
   try {
+    // 用 RLS 下讀得到的原始紀錄判斷哪些 AI 數值是新的；讀不到代表已刪除或沒有權限
+    const original = await getBloodTest(supabase, id.data)
+    if (!original) throw new BloodTestNotFoundError()
+    if (isMissingReportConfirmation(parsed.data, original.results)) {
+      return { status: 'error', message: REPORT_CONFIRMATION_REQUIRED_MESSAGE }
+    }
     await updateBloodTest(supabase, id.data, parsed.data.test)
   } catch (error) {
     return toErrorState(error, '更新血檢紀錄失敗', '儲存失敗，請稍後再試')

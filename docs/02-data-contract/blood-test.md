@@ -74,7 +74,8 @@ Migration: `20261130000000_add_blood_test_results.sql`
 
 ## 核對狀態
 
-- 表單中有 AI 辨識填入、且使用者沒有改過的數值時，儲存前必須勾選「我已對照報告核對所有數值」。表單會擋，Server Action 也會再檢查一次（`isMissingReportConfirmation()`），結果中有 `AI_EXTRACTED` 卻沒有確認就拒絕儲存。
+- 表單中有 AI 辨識填入、且使用者沒有改過的數值時，儲存前必須勾選「我已對照報告核對所有數值」。表單會擋，Server Action 也會再檢查一次（`isMissingReportConfirmation()`），結果中有**新的** `AI_EXTRACTED` 數值卻沒有確認就拒絕儲存。
+- 編輯時，和資料庫原本相同（同一項、同一數值、原本就是 `AI_EXTRACTED`）的 AI 項目在新增時已經核對過，不再要求確認；編輯畫面沒有 AI 辨識，也不顯示勾選框。編輯的 Server Action 先讀出原本的紀錄再比對，讀不到時視為找不到紀錄。
 - 每次儲存都記錄 `verified_at`、`verified_by`。完全手動輸入的檢驗視為輸入當下已核對。
 - 整份確認無法證明使用者看過每一格（使用者決定，2026-11-27）；每筆結果仍保留 `source`，哪些數值來自 AI 都查得到。
 - **這是提醒使用者核對的設計，不是安全機制**：`source` 由表單決定、送到伺服器，直接呼叫 Server Action 的人可以把 AI 數值標成 `MANUAL` 來略過確認。資料的權限仍由 RLS 把關，不受影響。

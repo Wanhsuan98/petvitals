@@ -1,12 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import type { BloodTest } from '@/lib/schemas'
+
 type QueryResult = { data: unknown; error: { message: string } | null }
 
 const mocks = vi.hoisted(() => ({
   getUser: vi.fn<() => Promise<{ data: { user: { id: string } | null } }>>(),
   revalidatePath: vi.fn(),
   result: { data: null, error: null } as QueryResult,
-  rpcCalls: [] as { name: string; params: Record<string, unknown> }[]
+  rpcCalls: [] as { name: string; params: Record<string, unknown> }[],
+  // 編輯前資料庫裡的紀錄（getBloodTest 的回傳值）；null 代表已刪除或沒有權限
+  original: null as BloodTest | null
 }))
 
 vi.mock('@/lib/supabase/server', () => ({
@@ -26,10 +30,15 @@ vi.mock('@/lib/supabase/server', () => ({
   }
 }))
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidatePath }))
+vi.mock('@/lib/data/blood-tests', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/data/blood-tests')>()),
+  getBloodTest: async () => mocks.original
+}))
 
 import { deleteBloodTestAction, updateBloodTestAction } from './actions'
 
 const recordId = '00000000-0000-4000-8000-000000000001'
+const petId = '00000000-0000-4000-8000-000000000002'
 // 只驗了肌酸酐和血磷：其他項目「未測」也能存（ADR-011）
 const payload = {
   test: {
@@ -47,6 +56,7 @@ beforeEach(() => {
   mocks.rpcCalls = []
   mocks.getUser.mockResolvedValue({ data: { user: { id: 'user-1' } } })
   mocks.result = { data: recordId, error: null }
+  mocks.original = { id: recordId, petId, testDate: '2026-10-10', results: [] }
 })
 
 describe('updateBloodTestAction', () => {
@@ -63,6 +73,18 @@ describe('updateBloodTestAction', () => {
       expect.objectContaining({ analyte: 'PHOS', value: 4.4, source: 'MANUAL' })
     ])
     expect(mocks.revalidatePath).toHaveBeenCalledWith('/records')
+  })
+
+  it('reports not found when the record cannot be read before saving', async () => {
+    mocks.original = null
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const result = await updateBloodTestAction({ status: 'idle' }, { id: recordId, payload })
+    expect(result).toEqual({
+      status: 'error',
+      message: '找不到這筆血檢紀錄，可能已被刪除或沒有權限，請重新整理頁面'
+    })
+    expect(mocks.rpcCalls).toHaveLength(0)
+    consoleError.mockRestore()
   })
 
   it('reports not found when RLS filters the row out instead of claiming success', async () => {
@@ -106,6 +128,19 @@ describe('updateBloodTestAction', () => {
       { id: recordId, payload: { ...aiPayload, hasConfirmedReport: true } }
     )
     expect(confirmed.status).toBe('success')
+  })
+
+  it('does not ask again for unchanged AI values confirmed when the record was created', async () => {
+    const aiResult = { analyte: 'PHOS' as const, value: 4.4, source: 'AI_EXTRACTED' as const }
+    mocks.original = { id: recordId, petId, testDate: '2026-10-10', results: [aiResult] }
+    const result = await updateBloodTestAction(
+      { status: 'idle' },
+      {
+        id: recordId,
+        payload: { test: { ...payload.test, results: [aiResult] }, hasConfirmedReport: false }
+      }
+    )
+    expect(result.status).toBe('success')
   })
 
   it('rejects invalid input before touching the database', async () => {
