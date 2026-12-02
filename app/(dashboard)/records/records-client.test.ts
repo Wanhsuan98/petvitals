@@ -2,7 +2,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { BloodPressureReading, BloodTest, CatProfile } from '@/lib/schemas'
+import type { BloodPressureReading, BloodTest, CatProfile, UrineTest } from '@/lib/schemas'
 
 const mocks = vi.hoisted(() => ({ range: null as string | null }))
 
@@ -11,6 +11,7 @@ vi.mock('next/navigation', () => ({
 }))
 vi.mock('./actions', () => ({ deleteBloodTestAction: vi.fn() }))
 vi.mock('./blood-pressure/actions', () => ({ deleteBloodPressureAction: vi.fn() }))
+vi.mock('./urine-tests/actions', () => ({ deleteUrineTestAction: vi.fn() }))
 
 import { RecordsClient } from './records-client'
 
@@ -52,13 +53,18 @@ const recentTests = Array.from({ length: 15 }, (_, index) => {
   return makeBloodTest(index + 1, date.toISOString().slice(0, 10))
 })
 
-function render(bloodTests: BloodTest[], bloodPressureReadings: BloodPressureReading[] = []) {
+function render(
+  bloodTests: BloodTest[],
+  bloodPressureReadings: BloodPressureReading[] = [],
+  urineTests: UrineTest[] = []
+) {
   return renderToStaticMarkup(
     createElement(RecordsClient, {
       catProfile,
       dailyCareLogs: [],
       bloodTests,
       bloodPressureReadings,
+      urineTests,
       serverToday: '2026-10-29'
     })
   )
@@ -210,5 +216,61 @@ describe('blood pressure section', () => {
 
   it('titles the page as health records, not only blood tests', () => {
     expect(render([])).toContain('>健康紀錄</h1>')
+  })
+})
+
+function makeUrineTest(
+  index: number,
+  testDate: string,
+  overrides: Partial<UrineTest> = {}
+): UrineTest {
+  return {
+    id: `00000000-0000-4000-a000-${String(index).padStart(12, '0')}`,
+    petId: PET_ID,
+    testDate,
+    usg: 1.02,
+    upc: 0.15,
+    sampleMethod: 'CYSTOCENTESIS',
+    inflammationSigns: 'NONE',
+    isTreating: false,
+    ...overrides
+  }
+}
+
+describe('urine test section', () => {
+  it('invites the first test when there is none', () => {
+    const html = render([])
+    expect(html).toContain('尚無尿檢紀錄')
+    expect(html).toContain('href="/records/urine-tests/new?range=6m"')
+  })
+
+  it('lists tests in the period with USG to 3 decimals, the treating note and the details', () => {
+    const html = render(
+      [],
+      [],
+      [
+        makeUrineTest(1, '2026-10-20', {
+          isTreating: true,
+          hospitalName: '安家',
+          inflammationSigns: 'PRESENT',
+          notes: '沉渣有紅血球'
+        }),
+        makeUrineTest(2, '2026-01-10', { usg: 1.035, upc: undefined })
+      ]
+    )
+    expect(html).toContain('USG 1.020・UPC 0.15')
+    expect(html).toContain('治療中')
+    expect(html).toContain('膀胱穿刺・有發炎或出血跡象・沉渣有紅血球')
+    expect(html).toContain(
+      'href="/records/urine-tests/00000000-0000-4000-a000-000000000001/edit?range=6m"'
+    )
+    // 近 6 個月以外的紀錄不顯示
+    expect(html).not.toContain('USG 1.035')
+  })
+
+  it('offers to show every test when the period has none', () => {
+    const html = render([], [], [makeUrineTest(1, '2026-01-10')])
+    expect(html).toContain('這段期間沒有尿檢紀錄')
+    expect(html.match(/查看全部紀錄/g)).toHaveLength(1)
   })
 })

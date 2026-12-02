@@ -29,6 +29,7 @@ import {
 } from '@/lib/records-period'
 import { findLatestResult, formatResultValue, getResultValue } from '@/lib/blood-test-results'
 import { describeBloodPressureReading } from '@/lib/blood-pressure'
+import { describeUrineTest, formatUrineResults } from '@/lib/urine-test'
 import {
   BLOOD_TEST_ANALYTE_SPECS,
   BLOOD_TEST_ANALYTES,
@@ -36,13 +37,15 @@ import {
   type BloodTest,
   type BloodTestAnalyte,
   type CatProfile,
-  type DailyCareLog
+  type DailyCareLog,
+  type UrineTest
 } from '@/lib/schemas'
 import { useLocalTime } from '@/lib/use-local-time'
 import { toLocalDateString, toTaipeiDateString } from '@/lib/utils'
 
 import { deleteBloodTestAction } from './actions'
 import { deleteBloodPressureAction } from './blood-pressure/actions'
+import { deleteUrineTestAction } from './urine-tests/actions'
 import {
   KidneyMarkersChart,
   InstrumentLegend,
@@ -251,17 +254,108 @@ function BloodPressureSection({
   )
 }
 
+function UrineTestSection({
+  tests,
+  periodStart,
+  period,
+  onShowAll
+}: {
+  tests: UrineTest[]
+  periodStart: string | null
+  period: RecordsPeriod
+  onShowAll: () => void
+}) {
+  // 檢驗日期是 YYYY-MM-DD，和血檢清單一樣直接比對，不受時區影響
+  const periodTests = tests.filter((test) => isOnOrAfter(test.testDate, periodStart))
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center justify-between">
+          <span>尿檢</span>
+          <Button
+            size="sm"
+            variant="outline"
+            nativeButton={false}
+            render={<Link href={`/records/urine-tests/new?range=${period}`}>新增尿檢</Link>}
+          />
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        {tests.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            尚無尿檢紀錄。回診驗了尿比重（USG）或 UPC 後，可以記在這裡。
+          </p>
+        ) : periodTests.length === 0 ? (
+          <div className="space-y-2">
+            <p className="text-sm text-muted-foreground">這段期間沒有尿檢紀錄。</p>
+            {period !== 'all' && (
+              <Button size="sm" variant="outline" onClick={onShowAll}>
+                查看全部紀錄
+              </Button>
+            )}
+          </div>
+        ) : (
+          <ul className="divide-y">
+            {periodTests.map((test) => {
+              const { id } = test
+              const description = [describeUrineTest(test), test.notes]
+                .filter((part): part is string => Boolean(part))
+                .join('・')
+              return (
+                <li key={id} className="space-y-1.5 py-2.5 first:pt-0 last:pb-0">
+                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                    <span className="text-sm text-muted-foreground">{test.testDate}</span>
+                    <span className="font-medium tabular-nums">{formatUrineResults(test)}</span>
+                    {test.isTreating && <Badge variant="secondary">治療中</Badge>}
+                    {test.hospitalName && (
+                      <span className="text-xs text-muted-foreground">{test.hospitalName}</span>
+                    )}
+                  </div>
+                  {description && <p className="text-xs text-muted-foreground">{description}</p>}
+                  {id && (
+                    <div className="flex flex-wrap items-start gap-2 pt-1">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        nativeButton={false}
+                        render={
+                          <Link
+                            href={`/records/urine-tests/${id}/edit?range=${period}`}
+                            aria-label={`編輯 ${test.testDate} 的尿檢紀錄`}
+                          >
+                            編輯
+                          </Link>
+                        }
+                      />
+                      <ConfirmDeleteButton
+                        itemLabel={`${test.testDate} 的尿檢紀錄`}
+                        onDelete={() => deleteUrineTestAction({ status: 'idle' }, id)}
+                      />
+                    </div>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
 export function RecordsClient({
   catProfile,
   dailyCareLogs,
   bloodTests,
   bloodPressureReadings,
+  urineTests,
   serverToday
 }: {
   catProfile: CatProfile
   dailyCareLogs: DailyCareLog[]
   bloodTests: BloodTest[]
   bloodPressureReadings: BloodPressureReading[]
+  urineTests: UrineTest[]
   // 伺服器端的台北日期：還沒取得裝置本地日期（SSR 與 hydration 首次渲染）時當作篩選基準，
   // 避免圖表與清單先畫出全部資料再縮回去。最多差一天，對「近 N 個月」的篩選沒有影響
   serverToday: string
@@ -457,6 +551,13 @@ export function RecordsClient({
         periodStart={periodStart}
         period={period}
         isLocalReady={localTime !== null}
+        onShowAll={() => changePeriod('all')}
+      />
+
+      <UrineTestSection
+        tests={urineTests}
+        periodStart={periodStart}
+        period={period}
         onShowAll={() => changePeriod('all')}
       />
 
