@@ -3,7 +3,7 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Info, Plus, Save } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { startTransition, useActionState, useEffect, useState, type FormEvent } from 'react'
+import { startTransition, useActionState, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useForm, useWatch, type DefaultValues } from 'react-hook-form'
 import { z } from 'zod'
 
@@ -13,14 +13,11 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import {
-  BLOOD_TEST_METRICS,
-  METRIC_ANALYTES,
-  type BloodTestPrefill
-} from '@/lib/ai/blood-test-extraction'
+import type { BloodTestPrefill } from '@/lib/ai/blood-test-extraction'
 import { withNetworkErrorFallback } from '@/lib/network-error'
 import {
   BLOOD_TEST_ANALYTE_SPECS,
+  BLOOD_TEST_ANALYTES,
   StoredBloodTestSchema,
   type BloodTest,
   type BloodTestAnalyte
@@ -45,7 +42,7 @@ import {
   toBloodTestResults,
   toResultsFormValues
 } from './blood-test-form-results'
-import { planPrefill, type PrefillField } from './blood-test-prefill-plan'
+import { countPrefilledFields, planPrefill, type PrefillField } from './blood-test-prefill-plan'
 import { ResultDetailsSheet } from './result-details-sheet'
 import { createBloodTestAction, type CreateBloodTestState } from './new/actions'
 import { updateBloodTestAction, type UpdateBloodTestState } from './actions'
@@ -144,22 +141,6 @@ const updateWithFallback = withNetworkErrorFallback(updateBloodTestAction)
 const INITIAL_CREATE_STATE: CreateBloodTestState = { status: 'idle' }
 const INITIAL_UPDATE_STATE: UpdateBloodTestState = { status: 'idle' }
 
-type AiNoteField = BloodTestAnalyte | 'testDate' | 'hospitalName'
-
-// AI 辨識目前只認得 5 項，說明依辨識欄位（metric）回傳，這裡換成表單用的項目代碼
-function toAiNotes(
-  notes: Partial<Record<PrefillField, string>>
-): Partial<Record<AiNoteField, string>> {
-  const result: Partial<Record<AiNoteField, string>> = {}
-  if (notes.testDate) result.testDate = notes.testDate
-  if (notes.hospitalName) result.hospitalName = notes.hospitalName
-  for (const metric of BLOOD_TEST_METRICS) {
-    const note = notes[metric]
-    if (note) result[METRIC_ANALYTES[metric]] = note
-  }
-  return result
-}
-
 // 新增與編輯共用同一份表單：傳入 bloodTest 就是編輯該筆紀錄。
 // returnHref 是儲存成功後回到的紀錄頁網址（編輯時帶著原本的時間篩選）。
 // aiExtraction 有傳入時顯示「拍照辨識報告」，只在新增時提供（ADR-010）
@@ -203,10 +184,13 @@ export function BloodTestForm({
   const watchedInstrument = useWatch({ control, name: 'instrument' })
 
   // 每個欄位下方的 AI 辨識說明。使用者手動修改該欄後就移除，避免把人工輸入誤標成 AI 辨識
-  const [aiNotes, setAiNotes] = useState<Partial<Record<AiNoteField, string>>>({})
-  // 由 AI 填入、使用者還沒改過的項目。儲存時標記為 AI_EXTRACTED，並要求先勾選「已核對」
+  const [aiNotes, setAiNotes] = useState<Partial<Record<PrefillField, string>>>({})
+  // 由 AI 填入（數值或只有原始寫法）、使用者還沒改過的項目。儲存時標記為 AI_EXTRACTED，並要求先勾選「已核對」
   const [aiFilled, setAiFilled] = useState<Partial<Record<BloodTestAnalyte, true>>>({})
   const hasAiFilledValues = Object.keys(aiFilled).length > 0
+  // AI 填入的數值。AI 同時帶入它讀到的原始寫法；使用者改成不同的數值，代表 AI 讀錯了，
+  // 那份原始寫法也是錯的，要一併清掉，否則存檔後數值和原始寫法互相矛盾
+  const aiValuesRef = useRef<Partial<Record<BloodTestAnalyte, number>>>({})
   // 檢驗日期預設是今天、不是空白，所以另外記錄「使用者或前一頁辨識是否已經設定過」
   const [isTestDateSet, setIsTestDateSet] = useState(false)
   // 表單一開始的檢驗日期。AI 辨識要等幾秒，結果回來時呼叫的 applyPrefill 可能來自較早的 render，
@@ -223,6 +207,15 @@ export function BloodTestForm({
 
   // 面板按「完成」才寫回表單（使用者決定，2026-12-01）
   function applyDetails(analyte: BloodTestAnalyte, details: ResultDetails) {
+    const current = getValues(`results.${analyte}`)
+    // 只有原始寫法、沒有數值的項目，原始寫法就是它的「結果」：使用者改了它，就不再是 AI 辨識的內容
+    if (
+      current.value === undefined &&
+      current.rawValueText.trim() !== details.rawValueText.trim()
+    ) {
+      clearAiFilled(analyte)
+      clearAiNote(analyte)
+    }
     for (const field of RESULT_DETAIL_FIELDS) {
       setValue(`results.${analyte}.${field}`, details[field], { shouldDirty: true })
     }
@@ -230,8 +223,35 @@ export function BloodTestForm({
     setIsDetailsOpen(false)
   }
 
+  function clearAiFilled(analyte: BloodTestAnalyte) {
+    setAiFilled((filled) => {
+      if (!(analyte in filled)) return filled
+      const next = { ...filled }
+      delete next[analyte]
+      return next
+    })
+  }
+
+  function clearAiNote(field: PrefillField) {
+    setAiNotes((notes) => {
+      if (!(field in notes)) return notes
+      const next = { ...notes }
+      delete next[field]
+      return next
+    })
+  }
+
+  // 數值改得和 AI 讀到的不同時，清掉 AI 帶入的原始寫法。在離開欄位與送出時檢查，
+  // 不在輸入時檢查：打字途中的數值（例如「4.」）一定和 AI 的不同，會誤清掉
+  function dropStaleAiRawText(analyte: BloodTestAnalyte) {
+    const aiValue = aiValuesRef.current[analyte]
+    if (aiValue === undefined || getValues(resultValueFieldName(analyte)) === aiValue) return
+    delete aiValuesRef.current[analyte]
+    setValue(`results.${analyte}.rawValueText`, '', { shouldDirty: true })
+  }
+
   // 只有使用者輸入會觸發 register 的 onChange，setValue（AI 預填）不會，所以可以用來區分兩者
-  function handleUserEdit(field: AiNoteField) {
+  function handleUserEdit(field: PrefillField) {
     if (field === 'testDate') setIsTestDateSet(true)
     if (field !== 'testDate' && field !== 'hospitalName') {
       // 「請輸入有效的數字」是送出前另外檢查的，不會隨著重新輸入自動消失，改過就先清掉
@@ -242,47 +262,46 @@ export function BloodTestForm({
       if (errors.results?.[field]?.rawValueText?.message === INCOMPLETE_RESULT_MESSAGE) {
         clearErrors(`results.${field}.rawValueText`)
       }
-      setAiFilled((filled) => {
-        if (!(field in filled)) return filled
-        const next = { ...filled }
-        delete next[field]
-        return next
-      })
+      clearAiFilled(field)
     }
-    setAiNotes((notes) => {
-      if (!(field in notes)) return notes
-      const next = { ...notes }
-      delete next[field]
-      return next
-    })
+    clearAiNote(field)
   }
 
   function applyPrefill(prefill: BloodTestPrefill): number {
     const current = getValues()
-    const metricValues = Object.fromEntries(
-      BLOOD_TEST_METRICS.map((metric) => [metric, current.results[METRIC_ANALYTES[metric]].value])
-    )
     const plan = planPrefill(prefill, {
-      ...metricValues,
-      testDate: current.testDate,
-      hospitalName: current.hospitalName,
+      ...current,
       isTestDateDirty: isTestDateSet || current.testDate !== initialTestDate
     })
     const options = { shouldDirty: true, shouldValidate: true }
-    if (plan.values.testDate !== undefined) {
-      setValue('testDate', plan.values.testDate, options)
+    if (plan.testDate !== undefined) {
+      setValue('testDate', plan.testDate, options)
       setIsTestDateSet(true)
     }
-    if (plan.values.hospitalName !== undefined) {
-      setValue('hospitalName', plan.values.hospitalName, options)
+    if (plan.hospitalName !== undefined) setValue('hospitalName', plan.hospitalName, options)
+    if (plan.instrument !== undefined) setValue('instrument', plan.instrument, options)
+    if (plan.measuredAt !== undefined) setValue('measuredAt', plan.measuredAt, options)
+
+    const filledAnalytes = BLOOD_TEST_ANALYTES.filter((analyte) => plan.results[analyte])
+    for (const analyte of filledAnalytes) {
+      const result = plan.results[analyte]
+      if (!result) continue
+      if (result.value !== undefined) {
+        setValue(resultValueFieldName(analyte), result.value, options)
+        aiValuesRef.current[analyte] = result.value
+      }
+      for (const field of RESULT_DETAIL_FIELDS) {
+        setValue(`results.${analyte}.${field}`, result.details[field], { shouldDirty: true })
+      }
     }
-    const filledAnalytes: BloodTestAnalyte[] = []
-    for (const metric of BLOOD_TEST_METRICS) {
-      const value = plan.values[metric]
-      if (value === undefined) continue
-      const analyte = METRIC_ANALYTES[metric]
-      setValue(resultValueFieldName(analyte), value, options)
-      filledAnalytes.push(analyte)
+    for (const analyte of BLOOD_TEST_ANALYTES) {
+      const carried = plan.carriedDown[analyte]
+      if (carried?.instrument !== undefined) {
+        setValue(`results.${analyte}.instrument`, carried.instrument, { shouldDirty: true })
+      }
+      if (carried?.measuredAt !== undefined) {
+        setValue(`results.${analyte}.measuredAt`, carried.measuredAt, { shouldDirty: true })
+      }
     }
     if (filledAnalytes.length > 0) {
       setAiFilled((filled) => ({
@@ -292,8 +311,8 @@ export function BloodTestForm({
       // 新填入的數值還沒核對過，之前的勾選不算數
       setValue('hasConfirmedReport', false)
     }
-    setAiNotes((notes) => ({ ...notes, ...toAiNotes(plan.notes) }))
-    return Object.keys(plan.values).length
+    setAiNotes((notes) => ({ ...notes, ...plan.notes }))
+    return countPrefilledFields(plan)
   }
 
   useEffect(() => {
@@ -347,6 +366,8 @@ export function BloodTestForm({
       }
       return
     }
+    // 用 Enter 送出時數值欄位不會先失去焦點，這裡再檢查一次
+    for (const analyte of BLOOD_TEST_ANALYTES) dropStaleAiRawText(analyte)
     return handleSubmit(onSubmit)(event)
   }
 
@@ -370,7 +391,8 @@ export function BloodTestForm({
           register={register}
           registerOptions={{
             setValueAs: toOptionalNumber,
-            onChange: () => handleUserEdit(analyte)
+            onChange: () => handleUserEdit(analyte),
+            onBlur: () => dropStaleAiRawText(analyte)
           }}
           error={fieldErrors?.value}
           hint={aiNotes[analyte]}

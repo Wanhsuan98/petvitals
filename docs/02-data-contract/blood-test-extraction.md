@@ -3,7 +3,7 @@
 Status: Planned
 Introduced: 未定
 Implementation: `lib/ai/blood-test-extraction.ts`（Zod schema、`toBloodTestPrefill()`，前後端共用）、`lib/ai/blood-test-extraction-prompt.ts`（system prompt 與 JSON schema，`server-only`，不打包進瀏覽器）、`lib/ai/extract-blood-test.ts`（呼叫 API）、`lib/image-compress.ts`（前端壓縮）、`app/(dashboard)/records/new/extract-actions.ts`（Server Action）
-Tests: `lib/ai/blood-test-extraction.test.ts`、`lib/ai/image-limits.test.ts`、`app/(dashboard)/records/blood-test-prefill-plan.test.ts`
+Tests: `lib/ai/blood-test-extraction.test.ts`、`lib/ai/image-limits.test.ts`、`app/(dashboard)/records/blood-test-prefill-plan.test.ts`（`planPrefill()`：哪些欄位要填）
 決策：[ADR-010](../05-decisions/ADR-010-ai-blood-test-extraction-and-care-summary.md)
 
 ## Purpose
@@ -25,54 +25,68 @@ Tests: `lib/ai/blood-test-extraction.test.ts`、`lib/ai/image-limits.test.ts`、
 用 structured output（JSON schema）固定格式，伺服器收到後再用 Zod（`BloodTestExtractionSchema`）驗證一次；不符合時記為 `INVALID`，計入使用次數（API 已經處理並收費，見 [ai-usage-log.md](./ai-usage-log.md)）。
 
 ```ts
-type ExtractedValue = {
-  value: number | null // 報告上的數字原樣，不換算
+type ExtractedResult = {
+  value: number | null // 結果是一般數字時的數字本身（「4.6 H」→ 4.6），不換算；帶 <、> 或不是數字時為 null
+  rawValueText: string | null // 結果欄原文，含符號與高低標記，例如 '4.6'、'<0.2'、'4.6 H'
   unit: string | null // 報告上的單位原文，例如 'mg/dL'、'umol/L'、'%'
   sourceLabel: string | null // 報告上的項目名稱原文，例如 'CREA'、'Cre'、'肌酸酐'
+  referenceRange: string | null // 報告上的參考區間原文，例如 '3.1-7.5'
+  instrument: string | null // 報告上明確印出的儀器或方法，例如 'Catalyst One'；沒印出時不推測
+  measuredAt: string | null // 這一項所屬區塊印出的檢驗時間，YYYY-MM-DDTHH:mm
 }
 
 type BloodTestExtraction = {
   isBloodTestReport: boolean // 照片不是血檢報告（例如拍到貓）時為 false，其餘欄位全部 null
   testDate: string | null // YYYY-MM-DD；報告上只有民國年時換算成西元
   hospitalName: string | null
-  bun: ExtractedValue
-  creatinine: ExtractedValue
-  sdma: ExtractedValue
-  phosphorus: ExtractedValue
-  hct: ExtractedValue
+  // 以項目代碼為鍵，13 個項目都有，見 blood-test.md 的項目表
+  BUN: ExtractedResult
+  CREA: ExtractedResult
+  // …SDMA、PHOS、HCT、K、TCA、ICA、ALB、NA、CL、TCO2、HCO3
 }
 ```
 
-**模型實際輸出的格式（wire format）與上面的型別不同**：structured output 限制「可為 null 或聯集型別的參數」最多 16 個，超過時 API 直接回 400（2026-11-27 實測，原本的設計有 17 個）。所以只有 `value` 用 `null` 表示「沒有」，`unit`、`sourceLabel`、`testDate`、`hospitalName` 改用空字串，Zod 驗證時再轉回 `null`，上面的型別是轉換後的結果。單元測試會檢查 JSON schema 的聯集參數不超過 16 個。
+**模型實際輸出的格式（wire format）與上面的型別不同**：structured output 限制「可為 null 或聯集型別的參數」最多 16 個，超過時 API 直接回 400（2026-11-27 實測，原本的設計有 17 個）。所以只有 13 個項目的 `value` 用 `null` 表示「沒有」（共 13 個聯集參數），其餘文字欄位一律用空字串，Zod 驗證時再轉回 `null`，上面的型別是轉換後的結果。單元測試會檢查 JSON schema 的聯集參數不超過 16 個。
 
-Prompt 要求：看不清楚、找不到的項目，數值回 `null`、文字回空字串，不推測；同一項目出現多次（例如前後兩次檢驗並列）時取最新日期那一欄；不做單位換算。
+Prompt 要求：看不清楚、找不到的項目，數值回 `null`、文字回空字串，不推測；同一項目出現多次（例如前後兩次檢驗並列）時取最新日期那一欄；不做單位換算；TCO₂ 與 HCO₃⁻ 是不同項目，報告只有其中一個時另一個不填；總鈣與游離鈣分開。
 
 ## 轉成表單預填值
 
-每個欄位**各自判斷**，任何一步不通過，該欄就留白並顯示原因，不影響其他欄位：
+每個項目**各自判斷**。報告上找得到這一項（`value` 或 `rawValueText` 至少有一個）時，**報告原始資料一律帶入**；數值另外判斷能不能填進數值欄位，不通過時數值留白並顯示原因，不影響其他項目：
 
-| 欄位       | 接受的單位（不分大小寫、忽略空白） | 不通過時顯示                                                 |
-| :--------- | :--------------------------------- | :----------------------------------------------------------- |
-| bun        | `mg/dL`                            | 單位不同：「報告使用 {unit}，請自行換算成 mg/dL 後填入」     |
-| creatinine | `mg/dL`                            | 同上                                                         |
-| sdma       | `ug/dL`、`µg/dL`、`μg/dL`          | 同上（換算成 ug/dL）                                         |
-| phosphorus | `mg/dL`                            | 同上                                                         |
-| hct        | `%`                                | 例如報告寫 `L/L`（0.35）時：「報告使用 L/L，請自行換算成 %」 |
+| 項目                         | 接受的單位（不分大小寫、忽略空白） | 備註                                            |
+| :--------------------------- | :--------------------------------- | :---------------------------------------------- |
+| BUN、CREA、PHOS、TCA（總鈣） | `mg/dL`                            |                                                 |
+| SDMA                         | `ug/dL`、`µg/dL`、`μg/dL`          |                                                 |
+| HCT                          | `%`                                | 報告寫 `L/L`（0.35）時視為單位不同              |
+| ALB                          | `g/dL`                             | `g/L` 視為單位不同                              |
+| K、NA、CL、TCO2、HCO3        | `mmol/L`、`mEq/L`                  | 一價離子，mEq/L 與 mmol/L 數值相同，不是換算    |
+| ICA（游離鈣）                | `mmol/L`                           | 二價離子，mEq/L 是 mmol/L 的 2 倍，視為單位不同 |
 
-1. `value` 為 `null` → 留白，標示「未辨識到」。
-2. 單位不在上表 → 留白，顯示換算提示。`unit` 為 `null`（報告沒寫單位）也留白，不假設單位。
-3. 數值不符合該項目的範圍（大於 0、不超過 `BLOOD_TEST_ANALYTE_SPECS` 的防手誤上限，例如肌酸酐大於 30）→ 留白，標示「辨識到的數值超出合理範圍，請對照報告」。
-4. 通過 → 預填，欄位旁標示「AI 辨識，請核對」，並顯示 `sourceLabel` 與原始單位，方便使用者對照報告。
-5. `testDate` 不是實際存在的日期或晚於今天 → 留白；`hospitalName` 超過 30 字時截斷。
+數值的判斷順序：
+
+1. `value` 為 `null`，或 `rawValueText` 以 `<`、`>`、`≤`、`≥` 開頭（模型沒照 prompt 回 null 時的防線）：`rawValueText` 有內容（例如「<0.2」）→ 只帶入原始資料，說明「報告上為「<0.2」，不是單純的數字…不會畫進趨勢圖」；兩者都沒有 → 未辨識到。
+2. 單位不在上表 → 數值留白，顯示「報告使用 {unit}，請自行換算成 {標準單位} 後填入」。`unit` 為 `null`（報告沒寫單位）也留白，不假設單位。
+3. 數值不符合該項目的範圍（大於 0、不超過 `BLOOD_TEST_ANALYTE_SPECS` 的防手誤上限）→ 數值留白，標示超出合理範圍。
+4. 通過 → 預填數值，標示「AI 辨識，請對照報告核對」，並顯示 `sourceLabel` 與原始單位。
+
+原始資料的整理：文字超過資料契約的長度上限時截斷（寫法 30、單位 20、參考區間 40、儀器 40 字）；`rawValueText` 沒抄到但有數字時用數字補上；`measuredAt` 格式不對、日期不存在或晚於今天時留白。`testDate` 不是實際存在的日期或晚於今天時留白；`hospitalName` 超過 30 字時截斷。
+
+**儀器與檢驗時間**：上方的值存檔時會套用到「自己沒填」的所有項目，所以只放「表單上每個有結果的項目都相同」的值：
+
+- 上方空著：這次填入的項目全部相同，而且表單上原本就有結果的項目（手動輸入或前一頁）自己也填了同一個值，才填在上方；否則各項目填在自己的原始資料。
+- 上方已有值、這次填入的項目都有自己的值：和上方相同的不重複填，不同的填在項目自己的原始資料。
+- 上方已有值、這次有項目沒有這個值（報告沒印）：清空上方，原本就有結果、自己沒填的項目改填上方原本的值，存檔結果不變；這次的項目維持空白，不會被記成前一頁的儀器。
+
+**修正 AI 數值**：使用者把 AI 填入的數值改成不同的數字（離開欄位或送出時判斷），代表 AI 讀錯了，AI 帶入的原始寫法一併清空，避免存檔後數值和原始寫法矛盾。單位、參考區間、儀器、檢驗時間保留。
 
 ## Business Rules
 
-- **第二次辨識（多頁報告）只填空白欄位**：使用者已經手動輸入或修改過的欄位，不會被新的辨識結果覆蓋。
+- **第二次辨識（多頁報告）只填空白的項目**：數值與原始資料都還空著的項目才會填入；任何一格填過或改過，整個項目都不動，避免同一項的數值與原始資料來自不同來源。
 - `isBloodTestReport` 為 `false` 時，不預填任何欄位，顯示「這張照片看起來不是血檢報告」。這一次仍計入使用次數（API 已處理）。
 - 模型拒答（整條 fallback 鏈都拒答）時記為 `REFUSED`，顯示「目前無法辨識這張照片，請手動輸入」。
 - 單位換算一律不交給 AI，也不由程式自動換算。資料契約維持「自行換算」（見 [blood-test.md](./blood-test.md#單位)）。
-- **存檔時的來源與確認**（ADR-011 第 2a 步）：預填後使用者沒有改過的欄位，儲存時記為 `source = AI_EXTRACTED`；改過就記為 `MANUAL`。表單中有 `AI_EXTRACTED` 的數值時，必須勾選「我已對照報告核對所有數值」才能儲存，見 [blood-test.md](./blood-test.md#核對狀態)。辨識欄位與項目代碼的對應在 `METRIC_ANALYTES`（`bun` → `BUN`、`creatinine` → `CREA`…）。
-- 目前只辨識 5 項，也還沒把 `unit`、`sourceLabel` 存進結果的原始資料欄位；擴充到 13 項並帶入原始資料在 ADR-011 第 2c 步。
+- **存檔時的來源與確認**：AI 填入（數值，或只有原始寫法）、使用者沒有改過的項目，儲存時記為 `source = AI_EXTRACTED`；改過數值（只有原始寫法的項目：改過寫法）就記為 `MANUAL`。表單中有 AI 填入的項目時，必須勾選「我已對照報告核對所有數值」才能儲存，見 [blood-test.md](./blood-test.md#核對狀態)。
 
 ## Related
 

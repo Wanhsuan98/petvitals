@@ -19,7 +19,7 @@ export async function extractBloodTestFromImage(
   try {
     response = await client.beta.messages.create({
       model: AI_MODEL,
-      // adaptive thinking 的思考 token 也算在 max_tokens 裡，抄寫本身只需要幾百個 token
+      // adaptive thinking 的思考 token 也算在 max_tokens 裡。13 個項目、每項 7 個欄位的 JSON 約一兩千個 token
       max_tokens: 8000,
       betas: [AI_FALLBACK_BETA],
       fallbacks: 'default',

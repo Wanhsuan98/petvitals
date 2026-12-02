@@ -1,28 +1,49 @@
 import { describe, expect, it } from 'vitest'
 
+import { BLOOD_TEST_ANALYTES } from '@/lib/schemas'
+
 import {
   BloodTestExtractionSchema,
+  mapAnalytes,
   toBloodTestPrefill,
   type BloodTestExtraction,
-  type ExtractedValue
+  type ExtractedResult
 } from './blood-test-extraction'
 import {
   BLOOD_TEST_EXTRACTION_JSON_SCHEMA,
   MAX_UNION_PARAMETERS
 } from './blood-test-extraction-prompt'
 
-const EMPTY: ExtractedValue = { value: null, unit: null, sourceLabel: null }
+const EMPTY: ExtractedResult = {
+  value: null,
+  rawValueText: null,
+  unit: null,
+  sourceLabel: null,
+  referenceRange: null,
+  instrument: null,
+  measuredAt: null
+}
+
+function result(value: number, unit: string, sourceLabel: string): ExtractedResult {
+  return { ...EMPTY, value, rawValueText: String(value), unit, sourceLabel }
+}
 
 function makeExtraction(overrides: Partial<BloodTestExtraction> = {}): BloodTestExtraction {
   return {
     isBloodTestReport: true,
     testDate: '2026-11-20',
     hospitalName: '安家貓專科動物醫院',
-    bun: { value: 32.5, unit: 'mg/dL', sourceLabel: 'BUN' },
-    creatinine: { value: 2.1, unit: 'mg/dL', sourceLabel: 'CREA' },
-    sdma: { value: 18, unit: 'μg/dL', sourceLabel: 'SDMA' },
-    phosphorus: { value: 4.6, unit: 'mg/dL', sourceLabel: 'PHOS' },
-    hct: { value: 35, unit: '%', sourceLabel: 'HCT' },
+    ...mapAnalytes(() => EMPTY),
+    BUN: result(32.5, 'mg/dL', 'BUN'),
+    CREA: {
+      ...result(2.1, 'mg/dL', 'CREA'),
+      referenceRange: '0.8-2.4',
+      instrument: 'Catalyst One',
+      measuredAt: '2026-11-20T10:15'
+    },
+    SDMA: result(18, 'μg/dL', 'SDMA'),
+    PHOS: result(4.6, 'mg/dL', 'PHOS'),
+    HCT: result(35, '%', 'HCT'),
     ...overrides
   }
 }
@@ -30,75 +51,134 @@ function makeExtraction(overrides: Partial<BloodTestExtraction> = {}): BloodTest
 const TODAY = '2026-11-27'
 
 describe('toBloodTestPrefill', () => {
-  it('fills every metric whose unit and range are valid', () => {
+  it('fills values whose unit and range are valid, with the report details', () => {
     const prefill = toBloodTestPrefill(makeExtraction(), TODAY)
     expect(prefill.testDate).toBe('2026-11-20')
     expect(prefill.hospitalName).toBe('安家貓專科動物醫院')
-    expect(prefill.metrics.creatinine).toEqual({
-      status: 'filled',
-      value: 2.1,
-      unit: 'mg/dL',
+    expect(prefill.analytes.CREA).toEqual({
+      value: { status: 'filled', value: 2.1 },
+      details: {
+        rawValueText: '2.1',
+        rawUnit: 'mg/dL',
+        referenceRangeText: '0.8-2.4',
+        instrument: 'Catalyst One',
+        measuredAt: '2026-11-20T10:15'
+      },
       sourceLabel: 'CREA'
     })
-    expect(prefill.metrics.sdma.status).toBe('filled')
-    expect(prefill.metrics.hct.status).toBe('filled')
+    expect(prefill.analytes.SDMA.value.status).toBe('filled')
+    expect(prefill.analytes.HCT.value.status).toBe('filled')
   })
 
   it('accepts unit variants regardless of case, spacing and micro sign', () => {
     const prefill = toBloodTestPrefill(
       makeExtraction({
-        bun: { value: 30, unit: 'MG / DL', sourceLabel: 'BUN' },
-        sdma: { value: 15, unit: 'µg/dL', sourceLabel: 'SDMA' }
+        BUN: result(30, 'MG / DL', 'BUN'),
+        SDMA: result(15, 'µg/dL', 'SDMA')
       }),
       TODAY
     )
-    expect(prefill.metrics.bun.status).toBe('filled')
-    expect(prefill.metrics.sdma.status).toBe('filled')
+    expect(prefill.analytes.BUN.value.status).toBe('filled')
+    expect(prefill.analytes.SDMA.value.status).toBe('filled')
   })
 
-  it('never converts SI units and leaves the field blank instead', () => {
+  it('accepts mEq/L for monovalent ions but not for ionized calcium', () => {
     const prefill = toBloodTestPrefill(
-      makeExtraction({ creatinine: { value: 185, unit: 'umol/L', sourceLabel: 'CREA' } }),
+      makeExtraction({
+        K: result(4.2, 'mEq/L', 'K'),
+        NA: result(152, 'mmol/L', 'Na'),
+        ICA: result(2.5, 'mEq/L', 'iCa')
+      }),
       TODAY
     )
-    expect(prefill.metrics.creatinine).toEqual({
+    expect(prefill.analytes.K.value).toEqual({ status: 'filled', value: 4.2 })
+    expect(prefill.analytes.NA.value).toEqual({ status: 'filled', value: 152 })
+    expect(prefill.analytes.ICA.value).toEqual({
+      status: 'unit_mismatch',
+      unit: 'mEq/L',
+      expectedUnit: 'mmol/L'
+    })
+  })
+
+  it('never converts SI units, but keeps the report details so the result is not lost', () => {
+    const prefill = toBloodTestPrefill(
+      makeExtraction({ CREA: result(185, 'umol/L', 'CREA') }),
+      TODAY
+    )
+    expect(prefill.analytes.CREA.value).toEqual({
       status: 'unit_mismatch',
       unit: 'umol/L',
       expectedUnit: 'mg/dL'
     })
+    expect(prefill.analytes.CREA.details).toMatchObject({ rawValueText: '185', rawUnit: 'umol/L' })
+  })
+
+  it('keeps results such as "<0.2" as raw text without a value', () => {
+    const prefill = toBloodTestPrefill(
+      makeExtraction({
+        SDMA: { ...EMPTY, rawValueText: '<0.2', unit: 'µg/dL', sourceLabel: 'SDMA' }
+      }),
+      TODAY
+    )
+    expect(prefill.analytes.SDMA.value).toEqual({ status: 'raw_only' })
+    expect(prefill.analytes.SDMA.details?.rawValueText).toBe('<0.2')
+  })
+
+  it('does not trust a value the model read from a result such as "<10"', () => {
+    const prefill = toBloodTestPrefill(
+      makeExtraction({ SDMA: { ...result(10, 'µg/dL', 'SDMA'), rawValueText: '<10' } }),
+      TODAY
+    )
+    expect(prefill.analytes.SDMA.value).toEqual({ status: 'raw_only' })
+    expect(prefill.analytes.SDMA.details?.rawValueText).toBe('<10')
   })
 
   it('does not assume a unit when the report shows none', () => {
     const prefill = toBloodTestPrefill(
-      makeExtraction({ phosphorus: { value: 4.6, unit: null, sourceLabel: 'P' } }),
+      makeExtraction({ PHOS: { ...result(4.6, '', 'P'), unit: null } }),
       TODAY
     )
-    expect(prefill.metrics.phosphorus).toEqual({ status: 'no_unit' })
+    expect(prefill.analytes.PHOS.value).toEqual({ status: 'no_unit' })
   })
 
   it('treats HCT reported as a fraction (L/L) as a unit mismatch', () => {
-    const prefill = toBloodTestPrefill(
-      makeExtraction({ hct: { value: 0.35, unit: 'L/L', sourceLabel: 'HCT' } }),
-      TODAY
-    )
-    expect(prefill.metrics.hct.status).toBe('unit_mismatch')
+    const prefill = toBloodTestPrefill(makeExtraction({ HCT: result(0.35, 'L/L', 'HCT') }), TODAY)
+    expect(prefill.analytes.HCT.value.status).toBe('unit_mismatch')
   })
 
   it('rejects values outside the form validation range', () => {
     const prefill = toBloodTestPrefill(
       makeExtraction({
-        creatinine: { value: 210, unit: 'mg/dL', sourceLabel: 'CREA' },
-        bun: { value: 0, unit: 'mg/dL', sourceLabel: 'BUN' }
+        CREA: result(210, 'mg/dL', 'CREA'),
+        BUN: result(0, 'mg/dL', 'BUN')
       }),
       TODAY
     )
-    expect(prefill.metrics.creatinine).toEqual({ status: 'out_of_range', value: 210 })
-    expect(prefill.metrics.bun).toEqual({ status: 'out_of_range', value: 0 })
+    expect(prefill.analytes.CREA.value).toEqual({ status: 'out_of_range', value: 210 })
+    expect(prefill.analytes.BUN.value).toEqual({ status: 'out_of_range', value: 0 })
   })
 
-  it('marks missing values without guessing', () => {
-    const prefill = toBloodTestPrefill(makeExtraction({ sdma: EMPTY }), TODAY)
-    expect(prefill.metrics.sdma).toEqual({ status: 'missing' })
+  it('marks missing analytes without guessing and without report details', () => {
+    const prefill = toBloodTestPrefill(makeExtraction(), TODAY)
+    expect(prefill.analytes.K).toEqual({
+      value: { status: 'missing' },
+      details: undefined,
+      sourceLabel: null
+    })
+  })
+
+  it('drops malformed or future measured times and clips long text', () => {
+    const prefill = toBloodTestPrefill(
+      makeExtraction({
+        K: { ...result(4.2, 'mmol/L', 'K'), measuredAt: '2026-11-28T09:00' },
+        NA: { ...result(152, 'mmol/L', 'Na'), measuredAt: '2026/11/20 09:00' },
+        CL: { ...result(118, 'mmol/L', 'Cl'), instrument: '儀'.repeat(50) }
+      }),
+      TODAY
+    )
+    expect(prefill.analytes.K.details?.measuredAt).toBe('')
+    expect(prefill.analytes.NA.details?.measuredAt).toBe('')
+    expect(prefill.analytes.CL.details?.instrument).toHaveLength(40)
   })
 
   it('drops invalid or future test dates', () => {
@@ -125,14 +205,18 @@ describe('toBloodTestPrefill', () => {
     )
     expect(prefill.isBloodTestReport).toBe(false)
     expect(prefill.testDate).toBe(undefined)
-    expect(Object.values(prefill.metrics).every((metric) => metric.status === 'missing')).toBe(true)
+    expect(
+      Object.values(prefill.analytes).every(
+        (analyte) => analyte.value.status === 'missing' && analyte.details === undefined
+      )
+    ).toBe(true)
   })
 })
 
 describe('BloodTestExtractionSchema', () => {
-  it('rejects output missing a metric', () => {
+  it('rejects output missing an analyte', () => {
     const withoutHct: Partial<BloodTestExtraction> = { ...makeExtraction() }
-    delete withoutHct.hct
+    delete withoutHct.HCT
     expect(BloodTestExtractionSchema.safeParse(withoutHct).success).toBe(false)
   })
 })
@@ -140,35 +224,45 @@ describe('BloodTestExtractionSchema', () => {
 // API 限制 structured output 的聯集型別參數最多 16 個，超過會直接回 400（實測踩過）
 function countUnionParameters(schema: unknown): number {
   if (typeof schema !== 'object' || schema === null) return 0
-  const node = schema as Record<string, unknown>
-  const isUnion = Array.isArray(node.anyOf) || Array.isArray(node.type)
+  const isUnion =
+    ('anyOf' in schema && Array.isArray(schema.anyOf)) ||
+    ('type' in schema && Array.isArray(schema.type))
   return (
     (isUnion ? 1 : 0) +
-    Object.values(node).reduce<number>((sum, child) => sum + countUnionParameters(child), 0)
+    Object.values(schema).reduce<number>((sum, child) => sum + countUnionParameters(child), 0)
   )
 }
 
 describe('BLOOD_TEST_EXTRACTION_JSON_SCHEMA', () => {
-  it('stays within the structured output union parameter limit', () => {
+  it('asks for every analyte and stays within the structured output union parameter limit', () => {
+    const required = BLOOD_TEST_EXTRACTION_JSON_SCHEMA.required
+    expect(required).toEqual(expect.arrayContaining([...BLOOD_TEST_ANALYTES]))
+    expect(countUnionParameters(BLOOD_TEST_EXTRACTION_JSON_SCHEMA)).toBe(13)
     expect(countUnionParameters(BLOOD_TEST_EXTRACTION_JSON_SCHEMA)).toBeLessThanOrEqual(
       MAX_UNION_PARAMETERS
     )
   })
 
   it('maps blank text fields from the model back to null', () => {
+    const blank = {
+      value: null,
+      rawValueText: '',
+      unit: '',
+      sourceLabel: '',
+      referenceRange: '',
+      instrument: '',
+      measuredAt: ''
+    }
     const parsed = BloodTestExtractionSchema.parse({
       isBloodTestReport: true,
       testDate: '',
       hospitalName: ' ',
-      bun: { value: 30, unit: 'mg/dL', sourceLabel: 'BUN' },
-      creatinine: { value: null, unit: '', sourceLabel: '' },
-      sdma: { value: null, unit: '', sourceLabel: '' },
-      phosphorus: { value: 4.6, unit: '', sourceLabel: 'P' },
-      hct: { value: null, unit: '', sourceLabel: '' }
+      ...mapAnalytes(() => blank),
+      PHOS: { ...blank, value: 4.6, rawValueText: '4.6', sourceLabel: 'P' }
     })
     expect(parsed.testDate).toBe(null)
     expect(parsed.hospitalName).toBe(null)
-    expect(parsed.creatinine.unit).toBe(null)
-    expect(toBloodTestPrefill(parsed, TODAY).metrics.phosphorus).toEqual({ status: 'no_unit' })
+    expect(parsed.CREA.unit).toBe(null)
+    expect(toBloodTestPrefill(parsed, TODAY).analytes.PHOS.value).toEqual({ status: 'no_unit' })
   })
 })

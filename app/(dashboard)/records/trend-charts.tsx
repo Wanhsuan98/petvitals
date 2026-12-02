@@ -10,14 +10,23 @@ import {
   Tooltip,
   type ChartData,
   type ChartOptions,
-  type Plugin
+  type Plugin,
+  type TooltipItem
 } from 'chart.js'
 import 'chartjs-adapter-date-fns'
 import { Line } from 'react-chartjs-2'
 
 import { getPhosphorusTarget, type WeightFluidTrendPoint } from '@/lib/clinical'
-import { getResultValue, toAnalyteSeries } from '@/lib/blood-test-results'
-import type { BloodTest, CatProfile } from '@/lib/schemas'
+import { getResultValue, toAnalyteSeries, type AnalytePoint } from '@/lib/blood-test-results'
+import type { BloodTest, BloodTestAnalyte, CatProfile } from '@/lib/schemas'
+
+import {
+  buildInstrumentStyles,
+  describePointDetails,
+  findInstrumentChangeDates,
+  type InstrumentPointStyle,
+  type InstrumentStyles
+} from './instrument-styles'
 
 ChartJS.register(TimeScale, LinearScale, PointElement, LineElement, Tooltip, Legend)
 
@@ -53,6 +62,62 @@ const TIME_AXIS: NonNullable<ChartOptions<'line'>['scales']>[string] = {
   ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 6 }
 }
 
+function isAnalytePoint(raw: unknown): raw is AnalytePoint {
+  return (
+    typeof raw === 'object' &&
+    raw !== null &&
+    'x' in raw &&
+    typeof raw.x === 'string' &&
+    'y' in raw &&
+    typeof raw.y === 'number'
+  )
+}
+
+function pointDetailsForTooltip(item: TooltipItem<'line'>): string[] {
+  return isAnalytePoint(item.raw) ? describePointDetails(item.raw) : []
+}
+
+// 有不同儀器時，點放大一點，方形、三角形才看得出形狀
+const INSTRUMENT_POINT_RADIUS = 4
+
+function instrumentPointOptions(
+  series: AnalytePoint[],
+  styles: InstrumentStyles,
+  radius: number
+): { pointStyle: InstrumentPointStyle[]; pointRadius: number } {
+  return {
+    pointStyle: series.map((point) => styles.styleFor(point.instrument)),
+    pointRadius: radius > 0 && styles.hasMultiple ? INSTRUMENT_POINT_RADIUS : radius
+  }
+}
+
+// 換儀器的位置畫一條淡色垂直虛線，提醒前後的數值不一定能直接比較（ADR-011 決策 6）
+function instrumentChangePlugin(dates: readonly string[]): Plugin<'line'> {
+  return {
+    id: 'instrumentChange',
+    beforeDatasetsDraw(chart) {
+      const { ctx, chartArea, scales } = chart
+      const xScale = scales.x
+      if (!xScale) return
+      ctx.save()
+      ctx.strokeStyle = 'rgba(96, 102, 95, 0.45)'
+      ctx.lineWidth = 1
+      ctx.setLineDash([3, 3])
+      for (const date of dates) {
+        const value = xScale.parse(date)
+        if (typeof value !== 'number') continue
+        const x = xScale.getPixelForValue(value)
+        if (x < chartArea.left || x > chartArea.right) continue
+        ctx.beginPath()
+        ctx.moveTo(x, chartArea.top)
+        ctx.lineTo(x, chartArea.bottom)
+        ctx.stroke()
+      }
+      ctx.restore()
+    }
+  }
+}
+
 function baseOptions(scales: NonNullable<ChartOptions<'line'>['scales']>): ChartOptions<'line'> {
   return {
     responsive: true,
@@ -61,7 +126,11 @@ function baseOptions(scales: NonNullable<ChartOptions<'line'>['scales']>): Chart
     // monotone 曲線不會在兩個資料點之間「過衝」：預設算法在數值急升急降時會畫出比實際更高或
     // 更低的弧線，等於在沒有檢驗的日期畫出不存在的數值，不適合臨床數據
     elements: { line: { cubicInterpolationMode: 'monotone' } },
-    plugins: { legend: { position: 'top' } },
+    plugins: {
+      legend: { position: 'top' },
+      // 血檢的點在數值下方補上儀器與檢驗室參考區間（ADR-011 決策 6）；體重與輸液的點沒有這些資料
+      tooltip: { callbacks: { afterLabel: pointDetailsForTooltip } }
+    },
     scales: { x: TIME_AXIS, ...scales }
   }
 }
@@ -216,6 +285,8 @@ export function KidneyMarkersChart({ tests }: { tests: BloodTest[] }) {
     ...(hasSdma ? ['SDMA'] : [])
   ].join('與 ')
   const radius = pointRadiusFor(Math.max(creatinineSeries.length, sdmaSeries.length))
+  const instrumentStyles = buildInstrumentStyles([creatinineSeries, sdmaSeries])
+  const changeDates = findInstrumentChangeDates([creatinineSeries, sdmaSeries])
   const maxCreatinine = Math.max(0, ...creatinineSeries.map((point) => point.y))
 
   const data: TimeLineData = {
@@ -226,7 +297,7 @@ export function KidneyMarkersChart({ tests }: { tests: BloodTest[] }) {
         yAxisID: 'y',
         borderColor: COLORS.creatinine,
         backgroundColor: COLORS.creatinine,
-        pointRadius: radius,
+        ...instrumentPointOptions(creatinineSeries, instrumentStyles, radius),
         tension: 0.2
       },
       ...(hasSdma
@@ -240,7 +311,7 @@ export function KidneyMarkersChart({ tests }: { tests: BloodTest[] }) {
               // 虛線：背景色帶只對應左軸的肌酸酐，SDMA 的分期切點不同，
               // 用不同線型提醒不要拿 SDMA 線去對色帶
               borderDash: [...SDMA_LINE_DASH],
-              pointRadius: radius,
+              ...instrumentPointOptions(sdmaSeries, instrumentStyles, radius),
               tension: 0.2
             }
           ]
@@ -250,9 +321,11 @@ export function KidneyMarkersChart({ tests }: { tests: BloodTest[] }) {
 
   return (
     <Line
-      aria-label={`${chartName}趨勢圖，背景色帶為肌酸酐的 IRIS 分期區間，各次數值請見下方血檢清單`}
+      // plugins 只在建立圖表時讀取一次：換儀器的位置改變時用 key 重建圖表，垂直線才會跟著更新
+      key={changeDates.join(',')}
+      aria-label={`${chartName}趨勢圖，背景色帶為肌酸酐的 IRIS 分期區間${instrumentStyles.hasMultiple ? '，不同儀器用不同形狀的點' : ''}，各次數值請見下方血檢清單`}
       data={data}
-      plugins={[creatinineBandsPlugin]}
+      plugins={[creatinineBandsPlugin, instrumentChangePlugin(changeDates)]}
       options={baseOptions({
         // 至少顯示到第 3 期的範圍，讓使用者看得出目前離下一期多遠
         y: {
@@ -288,6 +361,8 @@ export function PhosphorusChart({
   const target = getPhosphorusTarget(irisStage)
   const phosphorusSeries = toAnalyteSeries(tests, 'PHOS')
   const maxPhosphorus = Math.max(0, ...phosphorusSeries.map((point) => point.y))
+  const instrumentStyles = buildInstrumentStyles([phosphorusSeries])
+  const changeDates = findInstrumentChangeDates([phosphorusSeries])
 
   const data: TimeLineData = {
     datasets: [
@@ -297,7 +372,11 @@ export function PhosphorusChart({
         yAxisID: 'y',
         borderColor: COLORS.phosphorus,
         backgroundColor: COLORS.phosphorus,
-        pointRadius: pointRadiusFor(phosphorusSeries.length),
+        ...instrumentPointOptions(
+          phosphorusSeries,
+          instrumentStyles,
+          pointRadiusFor(phosphorusSeries.length)
+        ),
         tension: 0.2
       }
     ]
@@ -305,11 +384,11 @@ export function PhosphorusChart({
 
   return (
     <Line
-      // plugins 只在建立圖表時讀取一次：分期改變（上限改變）時用 key 重建圖表，虛線才會跟著更新
-      key={target.max}
-      aria-label={`血磷趨勢圖，虛線為目前分期的腎病控制目標 ${target.min}–${target.max} mg/dL，各次數值請見下方血檢清單`}
+      // plugins 只在建立圖表時讀取一次：分期（上限）或換儀器的位置改變時用 key 重建圖表，線才會跟著更新
+      key={`${target.max}|${changeDates.join(',')}`}
+      aria-label={`血磷趨勢圖，虛線為目前分期的腎病控制目標 ${target.min}–${target.max} mg/dL${instrumentStyles.hasMultiple ? '，不同儀器用不同形狀的點' : ''}，各次數值請見下方血檢清單`}
       data={data}
-      plugins={[phosphorusLimitPlugin(target)]}
+      plugins={[phosphorusLimitPlugin(target), instrumentChangePlugin(changeDates)]}
       options={baseOptions({
         // 上下限虛線一定要在圖內（min 0 已涵蓋下限）
         y: {
@@ -410,6 +489,53 @@ export function KidneyMarkersLegend({ tests }: { tests: BloodTest[] }) {
           <p>BUN 受飲食與脫水影響較大，沒有畫進圖表，數值請見下方血檢清單。</p>
         </div>
       </details>
+    </div>
+  )
+}
+
+// 圖例用的點形狀，畫成和圖上相同的形狀（Chart.js 的 pointStyle 名稱）
+function PointStyleSwatch({ style }: { style: InstrumentPointStyle }) {
+  const common = { fill: 'currentColor', stroke: 'currentColor', strokeWidth: 1.5 }
+  return (
+    <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" className="shrink-0">
+      {style === 'circle' && <circle cx="6" cy="6" r="4" {...common} />}
+      {style === 'rect' && <rect x="2" y="2" width="8" height="8" {...common} />}
+      {style === 'triangle' && <polygon points="6,1.5 10.5,10 1.5,10" {...common} />}
+      {style === 'rectRot' && <polygon points="6,1 11,6 6,11 1,6" {...common} />}
+      {style === 'star' && (
+        <path d="M6 1v10M1 6h10M2.5 2.5l7 7M9.5 2.5l-7 7" {...common} fill="none" />
+      )}
+      {style === 'crossRot' && <path d="M2 2l8 8M10 2l-8 8" {...common} fill="none" />}
+    </svg>
+  )
+}
+
+// 圖下方的儀器圖例：圖上出現兩種以上的點時才顯示（ADR-011 決策 6）
+export function InstrumentLegend({
+  tests,
+  analytes
+}: {
+  tests: BloodTest[]
+  analytes: readonly BloodTestAnalyte[]
+}) {
+  const seriesList = analytes.map((analyte) => toAnalyteSeries(tests, analyte))
+  const styles = buildInstrumentStyles(seriesList)
+  if (!styles.hasMultiple) return null
+  const hasChanges = findInstrumentChangeDates(seriesList).length > 0
+  return (
+    <div className="space-y-1 text-xs text-muted-foreground">
+      <ul className="flex flex-wrap gap-x-3 gap-y-1">
+        {styles.entries.map((entry) => (
+          <li key={entry.instrument ?? 'unknown'} className="flex items-center gap-1.5">
+            <PointStyleSwatch style={entry.style} />
+            <span>{entry.instrument ?? '未記錄儀器'}</span>
+          </li>
+        ))}
+      </ul>
+      <p>
+        不同儀器或方法的數值不一定能直接比較
+        {hasChanges ? '；淡色直線標示換儀器的位置' : ''}。
+      </p>
     </div>
   )
 }
