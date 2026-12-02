@@ -309,6 +309,90 @@ export const BloodPressureWriteSchema = BloodPressureReadingSchema.omit({
 })
 export type BloodPressureWriteInput = z.output<typeof BloodPressureWriteSchema>
 
+// ==========================================
+// 9. 尿檢紀錄 Schema（ADR-011 第 3b 步，見 docs/02-data-contract/urine-test.md）
+// 記檢驗日期與醫院（同血檢）；USG、UPC 至少一項；只存數字，報告寫「<0.1」時填 0.1 並在備註註明。
+// 「有沒有泌尿道發炎或出血」用欄位記錄，第 3c 步子分期據此提醒 UPC 可能受影響（使用者決定，2026-12-02）
+// ==========================================
+export const URINE_SAMPLE_METHODS = ['CYSTOCENTESIS', 'FREE_CATCH', 'CATHETER', 'UNKNOWN'] as const
+export type UrineSampleMethod = (typeof URINE_SAMPLE_METHODS)[number]
+
+export const URINE_INFLAMMATION_SIGNS = ['NONE', 'PRESENT', 'UNKNOWN'] as const
+export type UrineInflammationSigns = (typeof URINE_INFLAMMATION_SIGNS)[number]
+
+// 只擋打錯字，不是判讀門檻（暫定，待獸醫確認）；migration 的 check 也有一份，調整時兩邊要一起改
+export const USG_RANGE = { min: 1, max: 1.1 } as const
+export const UPC_RANGE = { min: 0, max: 30 } as const
+
+export const TEST_DATE_IN_FUTURE_MESSAGE = '檢驗日期不能晚於今天'
+
+function hasAtMostDecimals(value: number, digits: number): boolean {
+  return Number(value.toFixed(digits)) === value
+}
+
+// 欄位定義（讀取用，只檢查資料的形狀）。「不能晚於今天」這類輸入規則只放在寫入用的 schema（同血壓）。
+// 匯出給表單組合自己的規則：Zod 4 不能對加了 superRefine 的 schema 再 omit／extend
+export const UrineTestFieldsSchema = z.object({
+  id: z.string().uuid().optional(),
+  petId: z.string().uuid(),
+  testDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, '日期格式必須為 YYYY-MM-DD')
+    .refine(isValidCalendarDate, '請輸入實際存在的日期'),
+  hospitalName: z.string().trim().max(30, '最多 30 個字').optional(),
+  usg: z
+    .number()
+    .min(USG_RANGE.min, `尿比重最低 ${USG_RANGE.min.toFixed(3)}，請確認是否打錯`)
+    .max(USG_RANGE.max, `尿比重最高 ${USG_RANGE.max.toFixed(3)}，請確認是否打錯`)
+    .refine((value) => hasAtMostDecimals(value, 3), '最多到小數第 3 位')
+    .optional(),
+  upc: z
+    .number()
+    .min(UPC_RANGE.min, 'UPC 不能是負數')
+    .max(UPC_RANGE.max, `UPC 最高 ${UPC_RANGE.max}，請確認是否打錯`)
+    .refine((value) => hasAtMostDecimals(value, 2), '最多到小數第 2 位')
+    .optional(),
+  sampleMethod: z.enum(URINE_SAMPLE_METHODS).default('UNKNOWN'),
+  inflammationSigns: z.enum(URINE_INFLAMMATION_SIGNS).default('UNKNOWN'),
+  isTreating: z.boolean().default(false),
+  notes: z.string().trim().max(200, '備註上限 200 字').optional(),
+  createdAt: z.string().datetime().optional()
+})
+
+// 兩項都空白時，錯誤掛在 USG 欄位上，表單才知道要顯示在哪裡
+export function refineHasUrineResult(
+  test: { usg?: number; upc?: number },
+  ctx: z.RefinementCtx
+): void {
+  if (test.usg === undefined && test.upc === undefined) {
+    ctx.addIssue({ code: 'custom', path: ['usg'], message: '請至少填寫尿比重或 UPC 其中一項' })
+  }
+}
+
+export const UrineTestSchema = UrineTestFieldsSchema.superRefine(refineHasUrineResult)
+
+// 伺服器時區（Vercel 為 UTC）的日期可能比使用者當地晚一天，所以放寬到「UTC 的明天」，
+// 涵蓋所有時區；表單另外用裝置的今天嚴格檢查
+function isNotAfterTomorrowUtc(date: string): boolean {
+  const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+  return date <= tomorrow
+}
+
+// 新增與編輯時由使用者提供的欄位；petId 由伺服器依登入者的貓決定
+export const UrineTestWriteSchema = UrineTestFieldsSchema.omit({
+  id: true,
+  petId: true,
+  createdAt: true
+})
+  .extend({
+    testDate: UrineTestFieldsSchema.shape.testDate.refine(
+      isNotAfterTomorrowUtc,
+      TEST_DATE_IN_FUTURE_MESSAGE
+    )
+  })
+  .superRefine(refineHasUrineResult)
+export type UrineTestWriteInput = z.output<typeof UrineTestWriteSchema>
+
 export type CatProfile = z.infer<typeof CatProfileSchema>
 export type DailyCareLog = z.infer<typeof DailyCareLogSchema>
 export type BloodTest = z.output<typeof StoredBloodTestSchema>
@@ -316,3 +400,4 @@ export type PetCaregiver = z.infer<typeof PetCaregiverSchema>
 export type ReminderSchedule = z.infer<typeof ReminderScheduleSchema>
 export type PushSubscriptionRecord = z.infer<typeof PushSubscriptionSchema>
 export type BloodPressureReading = z.output<typeof BloodPressureReadingSchema>
+export type UrineTest = z.output<typeof UrineTestSchema>
