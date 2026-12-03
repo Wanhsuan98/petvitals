@@ -16,9 +16,9 @@ export default async function EditBloodPressurePage({
   searchParams: Promise<{ range?: string | string[] }>
 }) {
   const { id } = await params
-  // 返回與儲存後都回到原本的時間篩選。只接受合法的篩選值，不把網址參數原樣拼回去
+  // 返回與儲存後都回到詳細頁原本的時間篩選。只接受合法的篩選值，不把網址參數原樣拼回去
   const { range } = await searchParams
-  const recordsHref = `/records?range=${parseRecordsPeriod(typeof range === 'string' ? range : null)}`
+  const recordsHref = `/records/blood-pressure?range=${parseRecordsPeriod(typeof range === 'string' ? range : null)}`
   const { supabase, catProfile } = await requireCatProfile()
 
   if (!z.string().uuid().safeParse(id).success) notFound()

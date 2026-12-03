@@ -323,7 +323,7 @@ export function KidneyMarkersChart({ tests }: { tests: BloodTest[] }) {
     <Line
       // plugins 只在建立圖表時讀取一次：換儀器的位置改變時用 key 重建圖表，垂直線才會跟著更新
       key={changeDates.join(',')}
-      aria-label={`${chartName}趨勢圖，背景色帶為肌酸酐的 IRIS 分期區間${instrumentStyles.hasMultiple ? '，不同儀器用不同形狀的點' : ''}，各次數值請見下方血檢清單`}
+      aria-label={`${chartName}趨勢圖，背景色帶為肌酸酐的 IRIS 分期區間${instrumentStyles.hasMultiple ? '，不同儀器用不同形狀的點' : ''}，各次數值請見下方清單`}
       data={data}
       plugins={[creatinineBandsPlugin, instrumentChangePlugin(changeDates)]}
       options={baseOptions({
@@ -386,7 +386,7 @@ export function PhosphorusChart({
     <Line
       // plugins 只在建立圖表時讀取一次：分期（上限）或換儀器的位置改變時用 key 重建圖表，線才會跟著更新
       key={`${target.max}|${changeDates.join(',')}`}
-      aria-label={`血磷趨勢圖，虛線為目前分期的腎病控制目標 ${target.min}–${target.max} mg/dL${instrumentStyles.hasMultiple ? '，不同儀器用不同形狀的點' : ''}，各次數值請見下方血檢清單`}
+      aria-label={`血磷趨勢圖，虛線為目前分期的腎病控制目標 ${target.min}–${target.max} mg/dL${instrumentStyles.hasMultiple ? '，不同儀器用不同形狀的點' : ''}，各次數值請見下方清單`}
       data={data}
       plugins={[phosphorusLimitPlugin(target), instrumentChangePlugin(changeDates)]}
       options={baseOptions({
@@ -486,10 +486,51 @@ export function KidneyMarkersLegend({ tests }: { tests: BloodTest[] }) {
         <summary className="cursor-pointer">怎麼看這張圖？</summary>
         <div className="mt-1 space-y-1 pl-4 leading-relaxed">
           <p>色帶是 IRIS 的參考區間，僅供參考。單次數值不能決定分期，分期需由獸醫師判斷。</p>
-          <p>BUN 受飲食與脫水影響較大，沒有畫進圖表，數值請見下方血檢清單。</p>
+          <p>BUN 受飲食與脫水影響較大，沒有畫進圖表，數值請見血檢報告。</p>
         </div>
       </details>
     </div>
+  )
+}
+
+// 收縮壓趨勢（ADR-012，血壓詳細頁）。只畫數值，不畫子分期色帶：子分期依多次量測判斷，
+// 留到 ADR-011 第 3c 步一起設計。x 用測量時間（ISO），同一天量兩次也分得開
+export function BloodPressureChart({
+  readings
+}: {
+  readings: readonly { measuredAt: string; systolicMmHg: number }[]
+}) {
+  const points = [...readings].sort((a, b) => a.measuredAt.localeCompare(b.measuredAt))
+  const maxSystolic = Math.max(0, ...points.map((point) => point.systolicMmHg))
+  const data: TimeLineData = {
+    datasets: [
+      {
+        label: '收縮壓 (mmHg)',
+        data: points.map((point) => ({ x: point.measuredAt, y: point.systolicMmHg })),
+        yAxisID: 'y',
+        borderColor: COLORS.weight,
+        backgroundColor: COLORS.weight,
+        pointRadius: pointRadiusFor(points.length),
+        tension: 0.2
+      }
+    ]
+  }
+
+  return (
+    <Line
+      aria-label={`收縮壓趨勢圖，共 ${points.length} 次量測，各次數值請見下方清單`}
+      data={data}
+      options={baseOptions({
+        y: {
+          type: 'linear',
+          position: 'left',
+          // 至少顯示 100–200，單次量測時也看得出高低
+          suggestedMin: 100,
+          suggestedMax: Math.max(200, maxSystolic + 10),
+          title: { display: true, text: 'mmHg' }
+        }
+      })}
+    />
   )
 }
 

@@ -5,7 +5,7 @@ import { listUrineTests } from '@/lib/data/urine-tests'
 import { requireCatProfile } from '@/lib/require-cat-profile'
 import { toTaipeiDateString } from '@/lib/utils'
 
-import { RecordsClient } from './records-client'
+import { RecordsSummary } from './records-summary'
 
 export default async function RecordsPage() {
   const { supabase, catProfile } = await requireCatProfile()
@@ -17,7 +17,7 @@ export default async function RecordsPage() {
   ])
 
   return (
-    <RecordsClient
+    <RecordsSummary
       catProfile={catProfile}
       dailyCareLogs={dailyCareLogs}
       bloodTests={bloodTests}

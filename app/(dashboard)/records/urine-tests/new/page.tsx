@@ -11,9 +11,9 @@ export default async function NewUrineTestPage({
 }) {
   // 沒有貓咪資料時導向設定頁；這頁本身不需要讀資料
   await requireCatProfile()
-  // 返回與儲存後都回到原本的時間篩選，只接受合法的篩選值
+  // 返回與儲存後都回到詳細頁原本的時間篩選，只接受合法的篩選值
   const { range } = await searchParams
-  const recordsHref = `/records?range=${parseRecordsPeriod(typeof range === 'string' ? range : null)}`
+  const recordsHref = `/records/urine-tests?range=${parseRecordsPeriod(typeof range === 'string' ? range : null)}`
 
   return (
     <div className="space-y-4">

@@ -20,10 +20,15 @@ app/
 │   │   ├── page.tsx                 # 每日 10 秒極速輸入表單 (React Hook Form + Zod)
 │   │   └── loading.tsx
 │   ├── records/
-│   │   ├── page.tsx                 # 歷史血檢清單 + Chart.js 多維度趨勢圖
+│   │   ├── page.tsx                 # 摘要頁：每類資料一張卡片（ADR-012）
 │   │   ├── loading.tsx
+│   │   ├── kidney/ phosphorus/ weight/   # 詳細頁：時間篩選 + 趨勢圖 + 歷次數值
+│   │   ├── blood-pressure/ urine-tests/  # 詳細頁 + new/、[id]/edit/（刪除在編輯頁）
+│   │   ├── blood-tests/page.tsx     # 血檢報告清單（依年份分組）
+│   │   ├── [id]/page.tsx            # 血檢報告內頁（編輯、刪除）
+│   │   ├── [id]/edit/page.tsx       # 編輯血檢
 │   │   └── new/
-│   │       ├── page.tsx             # 新增血檢報告表單
+│   │       ├── page.tsx             # 新增血檢報告表單（含 AI 辨識）
 │   │       └── loading.tsx
 │   └── settings/
 │       ├── page.tsx                 # 貓咪基本資料、目標水量與醫囑設定

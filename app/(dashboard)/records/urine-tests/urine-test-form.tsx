@@ -7,6 +7,7 @@ import { startTransition, useActionState, useEffect } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { z } from 'zod'
 
+import { ConfirmDeleteButton } from '@/components/confirm-delete-button'
 import { NumberField } from '@/components/number-field'
 import { OfflineNotice } from '@/components/offline-notice'
 import { Button } from '@/components/ui/button'
@@ -32,7 +33,12 @@ import {
 import { URINE_INFLAMMATION_SIGNS_LABELS, URINE_SAMPLE_METHOD_LABELS } from '@/lib/urine-test'
 import { toLocalDateString } from '@/lib/utils'
 
-import { createUrineTestAction, updateUrineTestAction, type UrineTestActionState } from './actions'
+import {
+  createUrineTestAction,
+  deleteUrineTestAction,
+  updateUrineTestAction,
+  type UrineTestActionState
+} from './actions'
 
 // 空白欄位存成 undefined，不用 valueAsNumber：它會把空白變成 NaN
 function toOptionalNumber(value: unknown): number | undefined {
@@ -282,6 +288,17 @@ export function UrineTestForm({ test, returnHref }: { test?: UrineTest; returnHr
           </>
         )}
       </Button>
+
+      {/* 編輯時才有刪除；刪除後這筆紀錄已不存在，回到詳細頁（ADR-012） */}
+      {testId && (
+        <div className="flex justify-center border-t pt-4">
+          <ConfirmDeleteButton
+            itemLabel="這筆尿檢紀錄"
+            onDelete={() => deleteUrineTestAction({ status: 'idle' }, testId)}
+            onDeleted={() => router.push(returnHref)}
+          />
+        </div>
+      )}
     </form>
   )
 }

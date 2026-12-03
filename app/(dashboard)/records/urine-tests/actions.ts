@@ -1,6 +1,5 @@
 'use server'
 
-import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 
 import {
@@ -9,6 +8,7 @@ import {
   deleteUrineTest,
   updateUrineTest
 } from '@/lib/data/urine-tests'
+import { revalidateRecordsPages } from '@/lib/revalidate-records'
 import { getCatProfile } from '@/lib/data/cat-profile'
 import {
   UrineTestWriteSchema,
@@ -76,7 +76,7 @@ export async function createUrineTestAction(
     return toErrorState(error, '新增尿檢紀錄失敗', '新增失敗，請稍後再試')
   }
 
-  revalidatePath('/records')
+  revalidateRecordsPages()
   return { status: 'success' }
 }
 
@@ -103,7 +103,7 @@ export async function updateUrineTestAction(
     return toErrorState(error, '更新尿檢紀錄失敗', '儲存失敗，請稍後再試')
   }
 
-  revalidatePath('/records')
+  revalidateRecordsPages()
   return { status: 'success' }
 }
 
@@ -126,6 +126,6 @@ export async function deleteUrineTestAction(
     return toErrorState(error, '刪除尿檢紀錄失敗', '刪除失敗，請稍後再試')
   }
 
-  revalidatePath('/records')
+  revalidateRecordsPages()
   return { status: 'success' }
 }
