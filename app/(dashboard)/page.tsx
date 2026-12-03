@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { listDailyCareLogs } from '@/lib/data/daily-care-logs'
 import { countPendingInvitationsForUser } from '@/lib/data/pet-caregivers'
 import { requireCatProfile } from '@/lib/require-cat-profile'
+import { toTaipeiDateString } from '@/lib/utils'
 
 import { DashboardHomeClient } from './dashboard-home-client'
 
@@ -32,6 +33,7 @@ export default async function DashboardHomePage() {
       catProfile={catProfile}
       dailyCareLogs={dailyCareLogs}
       pendingInvitationCount={pendingInvitationCount}
+      serverToday={toTaipeiDateString(new Date())}
     />
   )
 }

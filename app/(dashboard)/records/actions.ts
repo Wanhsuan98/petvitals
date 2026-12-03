@@ -1,6 +1,5 @@
 'use server'
 
-import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 
 import {
@@ -9,6 +8,7 @@ import {
   getBloodTest,
   updateBloodTest
 } from '@/lib/data/blood-tests'
+import { revalidateRecordsPages } from '@/lib/revalidate-records'
 import { createClient } from '@/lib/supabase/server'
 
 import {
@@ -74,7 +74,7 @@ export async function updateBloodTestAction(
     return toErrorState(error, '更新血檢紀錄失敗', '儲存失敗，請稍後再試')
   }
 
-  revalidatePath('/records')
+  revalidateRecordsPages()
   return { status: 'success' }
 }
 
@@ -97,6 +97,6 @@ export async function deleteBloodTestAction(
     return toErrorState(error, '刪除血檢紀錄失敗', '刪除失敗，請稍後再試')
   }
 
-  revalidatePath('/records')
+  revalidateRecordsPages()
   return { status: 'success' }
 }

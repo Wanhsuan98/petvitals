@@ -7,6 +7,7 @@ import { startTransition, useActionState, useEffect } from 'react'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import { z } from 'zod'
 
+import { ConfirmDeleteButton } from '@/components/confirm-delete-button'
 import { NumberField } from '@/components/number-field'
 import { OfflineNotice } from '@/components/offline-notice'
 import { Button } from '@/components/ui/button'
@@ -25,7 +26,11 @@ import { DailyCareLogSchema, type DailyCareLog } from '@/lib/schemas'
 import { toLocalDateString } from '@/lib/utils'
 
 import { createDailyCareLogAction, type CreateDailyCareLogState } from './actions'
-import { updateDailyCareLogAction, type UpdateDailyCareLogState } from './edit-actions'
+import {
+  deleteDailyCareLogAction,
+  updateDailyCareLogAction,
+  type UpdateDailyCareLogState
+} from './edit-actions'
 
 const APPETITE_OPTIONS = [
   { value: 'GREAT', label: '食慾很好' },
@@ -145,42 +150,55 @@ export function DailyCareLogForm({
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
       <OfflineNotice />
-      <NumberField
-        id="subQFluidMl"
-        label="皮下輸液量 (ml)"
-        unit="ml"
-        placeholder="例如：150"
-        register={register}
-        registerOptions={{ valueAsNumber: true }}
-        error={errors.subQFluidMl}
-      />
+      {/* 輸液與飲水、體重與嘔吐各兩欄並排，表單短一點，手機上不用一直往下滑 */}
+      <div className="grid grid-cols-2 gap-3">
+        <NumberField
+          id="subQFluidMl"
+          label="皮下輸液量 (ml)"
+          unit="ml"
+          placeholder="例如：150"
+          register={register}
+          registerOptions={{ valueAsNumber: true }}
+          error={errors.subQFluidMl}
+        />
+        <NumberField
+          id="waterIntakeMl"
+          label="飲水量 (ml)"
+          unit="ml"
+          placeholder="例如：180"
+          register={register}
+          registerOptions={{ valueAsNumber: true }}
+          error={errors.waterIntakeMl}
+        />
+      </div>
       {/* live region 要一直存在、只切換內文，螢幕閱讀器才會唸出新出現的提示 */}
       <p role="status" className="-mt-2 text-xs font-medium text-accent-text empty:hidden">
         {fluidCheck?.isOverPrescribed ? fluidCheck.message : ''}
       </p>
 
-      <NumberField
-        id="waterIntakeMl"
-        label="飲水量 (ml)"
-        unit="ml"
-        placeholder="例如：180"
-        register={register}
-        registerOptions={{ valueAsNumber: true }}
-        error={errors.waterIntakeMl}
-      />
-
-      <NumberField
-        id="weightKg"
-        label="體重 (kg，選填)"
-        step="0.1"
-        unit="kg"
-        placeholder="例如：4.15"
-        register={register}
-        registerOptions={{
-          setValueAs: (value) => (value === '' ? undefined : Number(value))
-        }}
-        error={errors.weightKg}
-      />
+      <div className="grid grid-cols-2 gap-3">
+        <NumberField
+          id="weightKg"
+          label="體重 (kg，選填)"
+          step="0.1"
+          unit="kg"
+          placeholder="例如：4.15"
+          register={register}
+          registerOptions={{
+            setValueAs: (value) => (value === '' ? undefined : Number(value))
+          }}
+          error={errors.weightKg}
+        />
+        <NumberField
+          id="vomitCount"
+          label="今日嘔吐次數"
+          inputMode="numeric"
+          unit="次"
+          register={register}
+          registerOptions={{ valueAsNumber: true }}
+          error={errors.vomitCount}
+        />
+      </div>
 
       <div className="space-y-1.5">
         <Label htmlFor="appetiteLevel">食慾狀態</Label>
@@ -203,17 +221,6 @@ export function DailyCareLogForm({
           )}
         />
       </div>
-
-      <NumberField
-        id="vomitCount"
-        label="今日嘔吐次數（0–20 次）"
-        inputMode="numeric"
-        unit="次"
-        register={register}
-        registerOptions={{ valueAsNumber: true }}
-        error={errors.vomitCount}
-      />
-
       <div className="space-y-1.5">
         <Label htmlFor="notes">備註（選填）</Label>
         <Textarea
@@ -246,6 +253,17 @@ export function DailyCareLogForm({
           </>
         )}
       </Button>
+
+      {/* 編輯時才有刪除；刪除後這筆紀錄已不存在，回到打卡頁（和紀錄詳細頁的做法一致，ADR-012） */}
+      {dailyCareLogId && (
+        <div className="flex justify-center border-t pt-4">
+          <ConfirmDeleteButton
+            itemLabel="這筆打卡紀錄"
+            onDelete={() => deleteDailyCareLogAction({ status: 'idle' }, dailyCareLogId)}
+            onDeleted={() => router.push('/log')}
+          />
+        </div>
+      )}
     </form>
   )
 }

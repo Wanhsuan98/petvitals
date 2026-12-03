@@ -8,6 +8,7 @@ import {
   deleteDailyCareLog,
   updateDailyCareLog
 } from '@/lib/data/daily-care-logs'
+import { revalidateRecordsPages } from '@/lib/revalidate-records'
 import { DailyCareLogSchema } from '@/lib/schemas'
 import { createClient } from '@/lib/supabase/server'
 
@@ -51,7 +52,7 @@ function toErrorState(
 function revalidateCareLogPages() {
   revalidatePath('/log')
   revalidatePath('/')
-  revalidatePath('/records')
+  revalidateRecordsPages()
 }
 
 export async function updateDailyCareLogAction(

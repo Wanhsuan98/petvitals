@@ -7,6 +7,7 @@ import { startTransition, useActionState, useEffect } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { z } from 'zod'
 
+import { ConfirmDeleteButton } from '@/components/confirm-delete-button'
 import { NumberField } from '@/components/number-field'
 import { OfflineNotice } from '@/components/offline-notice'
 import { Button } from '@/components/ui/button'
@@ -33,6 +34,7 @@ import {
 import { isLocalDateTimeInput, toLocalDateTimeInput } from '../blood-test-form-results'
 import {
   createBloodPressureAction,
+  deleteBloodPressureAction,
   updateBloodPressureAction,
   type BloodPressureActionState
 } from './actions'
@@ -270,6 +272,17 @@ export function BloodPressureForm({
           </>
         )}
       </Button>
+
+      {/* 編輯時才有刪除；刪除後這筆紀錄已不存在，回到詳細頁（ADR-012） */}
+      {readingId && (
+        <div className="flex justify-center border-t pt-4">
+          <ConfirmDeleteButton
+            itemLabel="這筆血壓紀錄"
+            onDelete={() => deleteBloodPressureAction({ status: 'idle' }, readingId)}
+            onDeleted={() => router.push(returnHref)}
+          />
+        </div>
+      )}
     </form>
   )
 }

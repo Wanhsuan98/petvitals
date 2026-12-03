@@ -51,6 +51,15 @@ function SummaryCard({ title, children }: { title: string; children: ReactNode }
 // 13 欄全部攤開在 A4 上放不下
 const REPORT_TABLE_ANALYTES: readonly BloodTestAnalyte[] = ['BUN', 'CREA', 'SDMA', 'PHOS', 'HCT']
 
+// 表頭沿用報告原本的寫法：腎指標用英文縮寫（和檢驗報告一致），血磷用中文
+const REPORT_COLUMN_LABELS: Partial<Record<BloodTestAnalyte, string>> = {
+  BUN: 'BUN',
+  CREA: 'Creatinine',
+  SDMA: 'SDMA',
+  PHOS: '血磷',
+  HCT: 'HCT'
+}
+
 function formatOtherResults(test: BloodTest): string {
   const others = BLOOD_TEST_ANALYTES.filter(
     (analyte) =>
@@ -117,9 +126,18 @@ export function ReportView({
     ? evaluatePhosphorusStatus(catProfile.irisStage, latestPhosphorus.value)
     : null
 
+  // 血檢趨勢表與手機卡片共用：血磷超出目前分期的控制目標時以紅字標示
+  function isPhosphorusFlagged(test: BloodTest): boolean {
+    const phosphorus = getResultValue(test, 'PHOS')
+    return (
+      phosphorus !== undefined &&
+      isPhosphorusOutOfTarget(evaluatePhosphorusStatus(catProfile.irisStage, phosphorus).status)
+    )
+  }
+
   return (
-    <div className="mx-auto max-w-4xl space-y-4 p-6 print:max-w-none print:p-0">
-      <div className="flex items-center justify-between gap-3 print:hidden">
+    <div className="mx-auto max-w-4xl space-y-4 p-4 sm:p-6 print:max-w-none print:p-0">
+      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         {/* PWA 以 standalone 開啟時沒有瀏覽器返回鍵，報告頁又不在底部 Tab 版面內。
             從首頁或紀錄頁進來都回到原本的頁面；直接開網址（沒有上一頁）才回紀錄頁 */}
         <button
@@ -132,12 +150,12 @@ export function ReportView({
         >
           ← 返回
         </button>
-        <h1 className="text-lg font-semibold">回診摘要報告預覽</h1>
+        <h1 className="text-base font-semibold sm:text-lg">回診摘要報告預覽</h1>
         <Button onClick={() => window.print()}>列印 / 匯出 PDF</Button>
       </div>
 
-      <div className="space-y-4 rounded-lg border p-6 print:rounded-none print:border-none print:p-0">
-        <header className="flex items-start justify-between border-b pb-3">
+      <div className="space-y-4 rounded-lg border p-4 sm:p-6 print:rounded-none print:border-none print:p-0">
+        <header className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 border-b pb-3">
           <div>
             <h2 className="text-xl font-semibold">{catProfile.name} — 回診摘要報告</h2>
             <p className="text-sm text-muted-foreground">
@@ -217,66 +235,94 @@ export function ReportView({
           {sortedBloodTests.length === 0 ? (
             <p className="text-sm text-muted-foreground">尚無血檢紀錄。</p>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-left text-sm">
-                <thead>
-                  <tr className="border-b">
-                    <th scope="col" className="py-1.5 pr-3 font-medium">
-                      日期
-                    </th>
-                    <th scope="col" className="py-1.5 pr-3 font-medium">
-                      醫院
-                    </th>
-                    <th scope="col" className="py-1.5 pr-3 font-medium">
-                      BUN
-                    </th>
-                    <th scope="col" className="py-1.5 pr-3 font-medium">
-                      Creatinine
-                    </th>
-                    <th scope="col" className="py-1.5 pr-3 font-medium">
-                      SDMA
-                    </th>
-                    <th scope="col" className="py-1.5 pr-3 font-medium">
-                      血磷
-                    </th>
-                    <th scope="col" className="py-1.5 pr-3 font-medium">
-                      HCT
-                    </th>
-                    <th scope="col" className="py-1.5 pr-3 font-medium">
-                      其他項目
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {sortedBloodTests.map((test) => {
-                    const phosphorus = getResultValue(test, 'PHOS')
-                    const isPhosphorusFlagged =
-                      phosphorus !== undefined &&
-                      isPhosphorusOutOfTarget(
-                        evaluatePhosphorusStatus(catProfile.irisStage, phosphorus).status
-                      )
-                    return (
+            <>
+              {/* 手機寬度放不下 8 欄：每份報告一張卡片。平板以上與列印（A4）維持表格，方便獸醫逐列比較 */}
+              <ul className="space-y-2 sm:hidden print:hidden">
+                {sortedBloodTests.map((test) => {
+                  const others = formatOtherResults(test)
+                  return (
+                    <li key={test.id} className="rounded-lg border p-3">
+                      <p className="text-sm font-medium">
+                        {test.testDate}
+                        {test.hospitalName && (
+                          <span className="ml-2 font-normal text-muted-foreground">
+                            {test.hospitalName}
+                          </span>
+                        )}
+                      </p>
+                      <dl className="mt-2 grid grid-cols-3 gap-x-3 gap-y-1.5 text-sm">
+                        {REPORT_TABLE_ANALYTES.map((analyte) => (
+                          <div key={analyte} className="min-w-0">
+                            <dt className="text-xs text-muted-foreground">
+                              {REPORT_COLUMN_LABELS[analyte]}
+                            </dt>
+                            <dd
+                              className={
+                                analyte === 'PHOS' && isPhosphorusFlagged(test)
+                                  ? 'font-medium text-destructive'
+                                  : undefined
+                              }
+                            >
+                              {formatResultValue(test, analyte)}
+                            </dd>
+                          </div>
+                        ))}
+                      </dl>
+                      {others !== '—' && (
+                        <p className="mt-2 text-xs text-muted-foreground">其他：{others}</p>
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+
+              <div className="hidden overflow-x-auto sm:block print:block">
+                <table className="w-full border-collapse text-left text-sm">
+                  <thead>
+                    <tr className="border-b">
+                      <th scope="col" className="py-1.5 pr-3 font-medium whitespace-nowrap">
+                        日期
+                      </th>
+                      <th scope="col" className="py-1.5 pr-3 font-medium whitespace-nowrap">
+                        醫院
+                      </th>
+                      {REPORT_TABLE_ANALYTES.map((analyte) => (
+                        <th
+                          key={analyte}
+                          scope="col"
+                          className="py-1.5 pr-3 font-medium whitespace-nowrap"
+                        >
+                          {REPORT_COLUMN_LABELS[analyte]}
+                        </th>
+                      ))}
+                      <th scope="col" className="py-1.5 pr-3 font-medium whitespace-nowrap">
+                        其他項目
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {sortedBloodTests.map((test) => (
                       <tr key={test.id} className="border-b last:border-0">
-                        <td className="py-1.5 pr-3">{test.testDate}</td>
-                        <td className="py-1.5 pr-3 text-muted-foreground">
+                        <td className="py-1.5 pr-3 whitespace-nowrap">{test.testDate}</td>
+                        {/* 醫院名稱可以換行，但至少保留幾個字寬，不會被擠成一字一行 */}
+                        <td className="min-w-[7em] py-1.5 pr-3 text-muted-foreground">
                           {test.hospitalName ?? '—'}
                         </td>
-                        <td className="py-1.5 pr-3">{formatResultValue(test, 'BUN')}</td>
-                        <td className="py-1.5 pr-3">{formatResultValue(test, 'CREA')}</td>
-                        <td className="py-1.5 pr-3">{formatResultValue(test, 'SDMA')}</td>
-                        <td
-                          className={`py-1.5 pr-3 ${isPhosphorusFlagged ? 'font-medium text-destructive' : ''}`}
-                        >
-                          {formatResultValue(test, 'PHOS')}
-                        </td>
-                        <td className="py-1.5 pr-3">{formatResultValue(test, 'HCT')}</td>
+                        {REPORT_TABLE_ANALYTES.map((analyte) => (
+                          <td
+                            key={analyte}
+                            className={`py-1.5 pr-3 whitespace-nowrap ${analyte === 'PHOS' && isPhosphorusFlagged(test) ? 'font-medium text-destructive' : ''}`}
+                          >
+                            {formatResultValue(test, analyte)}
+                          </td>
+                        ))}
                         <td className="py-1.5 pr-3">{formatOtherResults(test)}</td>
                       </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </section>
 

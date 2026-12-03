@@ -1,6 +1,5 @@
 import { PageHeader } from '@/components/page-header'
 import { getRemainingAiUsage } from '@/lib/data/ai-usage'
-import { parseRecordsPeriod } from '@/lib/records-period'
 import { requireCatProfile } from '@/lib/require-cat-profile'
 import { toTaipeiDateString } from '@/lib/utils'
 
@@ -10,15 +9,11 @@ import { BloodTestForm } from '../blood-test-form'
 // 比這裡短，讓逾時能被程式接住並記為 FAILED，而不是被平台直接中斷
 export const maxDuration = 60
 
-export default async function NewBloodTestPage({
-  searchParams
-}: {
-  searchParams: Promise<{ range?: string | string[] }>
-}) {
+// 返回與儲存後都回到血檢報告清單（ADR-012）
+const RECORDS_HREF = '/records/blood-tests'
+
+export default async function NewBloodTestPage() {
   const { supabase, catProfile } = await requireCatProfile()
-  // 跟編輯頁一樣：返回與儲存後都回到原本的時間篩選，只接受合法的篩選值
-  const { range } = await searchParams
-  const recordsHref = `/records?range=${parseRecordsPeriod(typeof range === 'string' ? range : null)}`
 
   // 查不到剩餘次數時不顯示次數，辨識功能照常可用（伺服器端仍會檢查上限）
   let initialRemaining: number | undefined
@@ -35,8 +30,8 @@ export default async function NewBloodTestPage({
 
   return (
     <div className="space-y-4">
-      <PageHeader title="新增血檢紀錄" backHref={recordsHref} />
-      <BloodTestForm returnHref={recordsHref} aiExtraction={{ initialRemaining }} />
+      <PageHeader title="新增血檢紀錄" backHref={RECORDS_HREF} />
+      <BloodTestForm returnHref={RECORDS_HREF} aiExtraction={{ initialRemaining }} />
     </div>
   )
 }

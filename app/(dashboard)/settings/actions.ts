@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 
+import { revalidateRecordsPages } from '@/lib/revalidate-records'
 import { getCatProfile, saveCatProfile } from '@/lib/data/cat-profile'
 import { CatProfileSchema } from '@/lib/schemas'
 import { createClient } from '@/lib/supabase/server'
@@ -65,7 +66,7 @@ export async function saveCatProfileAction(
   revalidatePath('/settings')
   revalidatePath('/')
   revalidatePath('/log')
-  revalidatePath('/records')
+  revalidateRecordsPages()
 
   return { status: 'success', message: '已儲存貓咪資料' }
 }

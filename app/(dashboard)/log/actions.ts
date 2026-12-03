@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 
+import { revalidateRecordsPages } from '@/lib/revalidate-records'
 import { createDailyCareLog } from '@/lib/data/daily-care-logs'
 import { getCatProfile } from '@/lib/data/cat-profile'
 import { DailyCareLogSchema } from '@/lib/schemas'
@@ -50,7 +51,7 @@ export async function createDailyCareLogAction(
 
   revalidatePath('/log')
   revalidatePath('/')
-  revalidatePath('/records')
+  revalidateRecordsPages()
 
   return { status: 'success' }
 }

@@ -19,3 +19,13 @@ export function toLocalDateString(d: Date): string {
 export function toTaipeiDateString(date: Date): string {
   return date.toLocaleDateString('en-CA', { timeZone: 'Asia/Taipei' })
 }
+
+// YYYY-MM-DD → 「12 月 3 日 星期四」（首頁與打卡頁的日期標題）。只用日期本身計算，不受時區影響
+export function formatDateWithWeekday(date: string): string {
+  const [year, month, day] = date.split('-').map(Number)
+  const weekday = new Date(Date.UTC(year, month - 1, day)).toLocaleDateString('zh-TW', {
+    weekday: 'long',
+    timeZone: 'UTC'
+  })
+  return `${month} 月 ${day} 日 ${weekday}`
+}

@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 
+import { revalidateRecordsPages } from '@/lib/revalidate-records'
 import { acceptCaregiverInvitation, hasAccessibleCat } from '@/lib/data/pet-caregivers'
 import { createClient } from '@/lib/supabase/server'
 
@@ -46,7 +47,7 @@ export async function acceptCaregiverInvitationAction(
   revalidatePath('/settings')
   revalidatePath('/')
   revalidatePath('/log')
-  revalidatePath('/records')
+  revalidateRecordsPages()
 
   return { status: 'success', message: '已接受邀請，現在可以開始協助照顧了' }
 }

@@ -7,13 +7,16 @@ import { OFFLINE_DELETE_MESSAGE, UNCERTAIN_DELETE_MESSAGE } from '@/lib/network-
 
 type DeleteResult = { status: 'idle' | 'error' | 'success'; message?: string }
 
-// 刪除是不可復原的醫療紀錄操作：第一次點擊只展開確認，再按一次「確定刪除」才會真的送出
+// 刪除是不可復原的醫療紀錄操作：第一次點擊只展開確認，再按一次「確定刪除」才會真的送出。
+// onDeleted 在刪除成功後呼叫，例如在編輯頁或報告內頁刪除後回到清單（這一頁已經沒有內容可看）
 export function ConfirmDeleteButton({
   itemLabel,
-  onDelete
+  onDelete,
+  onDeleted
 }: {
   itemLabel: string
   onDelete: () => Promise<DeleteResult>
+  onDeleted?: () => void
 }) {
   const [isConfirming, setIsConfirming] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
@@ -46,6 +49,7 @@ export function ConfirmDeleteButton({
         return
       }
       setIsConfirming(false)
+      onDeleted?.()
     })
   }
 

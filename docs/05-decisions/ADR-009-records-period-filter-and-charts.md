@@ -1,6 +1,6 @@
 # ADR-009: 紀錄頁共用時間篩選，並依臨床用途重新拆分趨勢圖
 
-Status: Accepted
+Status: Accepted（2026-12-02 起篩選移到各詳細頁，見 [ADR-012](./ADR-012-records-summary-and-detail-pages.md)）
 Introduced: v1.2.0
 
 ## Context

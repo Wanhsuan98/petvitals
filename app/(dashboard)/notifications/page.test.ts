@@ -170,7 +170,8 @@ describe('homepage notification badge', () => {
         createElement(DashboardHomeClient, {
           catProfile,
           dailyCareLogs: [],
-          pendingInvitationCount: count
+          pendingInvitationCount: count,
+          serverToday: '2026-12-03'
         })
       )
       expect(html).toContain('href="/notifications"')

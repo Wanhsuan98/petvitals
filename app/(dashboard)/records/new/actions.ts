@@ -1,7 +1,6 @@
 'use server'
 
-import { revalidatePath } from 'next/cache'
-
+import { revalidateRecordsPages } from '@/lib/revalidate-records'
 import { createBloodTest } from '@/lib/data/blood-tests'
 import { getCatProfile } from '@/lib/data/cat-profile'
 import { createClient } from '@/lib/supabase/server'
@@ -52,7 +51,7 @@ export async function createBloodTestAction(
     return { status: 'error', message: '新增失敗，請稍後再試' }
   }
 
-  revalidatePath('/records')
+  revalidateRecordsPages()
 
   return { status: 'success' }
 }
