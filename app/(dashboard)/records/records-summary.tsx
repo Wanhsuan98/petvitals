@@ -24,6 +24,7 @@ import type {
   DailyCareLog,
   UrineTest
 } from '@/lib/schemas'
+import { summarizeBloodPressureSubstage, summarizeProteinuriaSubstage } from '@/lib/iris-substage'
 import { formatUrineResults } from '@/lib/urine-test'
 import { useLocalTime } from '@/lib/use-local-time'
 import { toLocalDateString } from '@/lib/utils'
@@ -32,6 +33,7 @@ import { Sparkline } from '@/components/sparkline'
 
 import { formatStageNumber } from './blood-test-summary'
 import { localDateOf } from './records-period'
+import { SubstagePill } from './substage-panels'
 
 // 紀錄頁摘要（ADR-012）：每一類資料一張卡片，只放最新的數值與日期，點進去才看趨勢圖與完整歷史。
 // 頁面一屏看得完，之後新增的項目（第 3c 步子分期、其他血檢項目）都有固定的位置
@@ -126,6 +128,14 @@ export function RecordsSummary({
   // 讀取時都已由新到舊排列
   const [latestReading] = bloodPressureReadings
   const [latestUrineTest] = urineTests
+  // 子分期參考：血壓只看醫院量，蛋白尿只看有驗 UPC 的尿檢（ADR-011 第 3c 步）
+  const bloodPressureSubstage = summarizeBloodPressureSubstage(
+    bloodPressureReadings.map((reading) => ({
+      ...reading,
+      date: localDateOf(reading.measuredAt, isLocalReady)
+    }))
+  )
+  const proteinuriaSubstage = summarizeProteinuriaSubstage(urineTests)
 
   const dailyPoints = useMemo(() => groupDailyCareLogsByDate(dailyCareLogs), [dailyCareLogs])
   const latestWeightPoint = [...dailyPoints].reverse().find((point) => point.weightKg !== undefined)
@@ -268,6 +278,11 @@ export function RecordsSummary({
                   共 {bloodPressureReadings.length} 次量測
                   {latestReading.isTreating ? '・治療中' : ''}
                 </p>
+                {bloodPressureSubstage.latest && (
+                  <p className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+                    醫院量 <SubstagePill band={bloodPressureSubstage.latest.band} />
+                  </p>
+                )}
               </>
             ) : (
               <EmptyValue />
@@ -287,6 +302,11 @@ export function RecordsSummary({
                 <p className="text-xs text-muted-foreground">
                   共 {urineTests.length} 次{latestUrineTest.isTreating ? '・治療中' : ''}
                 </p>
+                {proteinuriaSubstage.latest && (
+                  <p className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+                    UPC <SubstagePill band={proteinuriaSubstage.latest.band} />
+                  </p>
+                )}
               </>
             ) : (
               <EmptyValue />

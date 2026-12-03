@@ -103,7 +103,7 @@ Implementation: `app/(dashboard)/records/trend-charts.tsx`
 
 - 曲線使用 monotone 內插，不會在兩次檢驗之間畫出高於或低於實際數值的弧線。
 - 每張圖都有無障礙名稱（`aria-label`），說明是哪張圖、虛線或色帶的意義，並指引數值請見下方清單。
-- 收縮壓圖（血壓詳細頁）只畫數值，不畫子分期色帶：子分期依多次量測判斷，留到 ADR-011 第 3c 步。
+- 收縮壓圖（血壓詳細頁）與 UPC 圖（尿檢詳細頁）的背景是 IRIS 子分期色帶，只標示區間；子分期依多次量測判斷（ADR-011 第 3c 步，見 [iris-substage.md](../03-domain-logic/iris-substage.md)）。
 
 ## Related Documents
 

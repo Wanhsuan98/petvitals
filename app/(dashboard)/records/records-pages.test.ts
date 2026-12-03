@@ -327,6 +327,18 @@ describe('blood pressure detail page', () => {
     expect(html).toContain('這段期間沒有血壓紀錄')
     expect(html).toContain('查看全部紀錄')
   })
+  it('shows the substage reference from clinic readings and the chart toggle with home readings', () => {
+    const html = render([
+      makeReading(1, '2026-10-20T02:00:00.000Z', { systolicMmHg: 165 }),
+      makeReading(2, '2026-10-10T02:00:00.000Z', { systolicMmHg: 120, setting: 'HOME' })
+    ])
+    expect(html).toContain('IRIS 血壓子分期參考')
+    expect(html).toContain('2026-10-20')
+    expect(html).toMatch(/165 mmHg.*高血壓/)
+    expect(html).toContain('IRIS 建議依多次量測判斷')
+    expect(html).toContain('在家量的 1 次血壓不列入子分期參考')
+    expect(html).toContain('只看醫院量')
+  })
 })
 
 describe('urine test detail page', () => {
@@ -359,6 +371,17 @@ describe('urine test detail page', () => {
     const html = render([makeUrineTest(1, '2026-01-10')])
     expect(html).toContain('這段期間沒有尿檢紀錄')
     expect(html).toContain('查看全部紀錄')
+  })
+  it('shows the proteinuria reference, a warning for inflammation and the UPC chart', () => {
+    const html = render([
+      makeUrineTest(1, '2026-10-20', { upc: 0.5, inflammationSigns: 'PRESENT' }),
+      makeUrineTest(2, '2026-10-01', { upc: 0.3 })
+    ])
+    expect(html).toContain('IRIS 蛋白尿子分期參考')
+    expect(html).toMatch(/0\.5<\/strong>.*蛋白尿/)
+    expect(html).toContain('有發炎或出血跡象，UPC 可能偏高')
+    expect(html).toContain('最近兩次相隔 19 天')
+    expect(html).toContain('aria-label="UPC 趨勢圖，共 2 次檢驗')
   })
 })
 
