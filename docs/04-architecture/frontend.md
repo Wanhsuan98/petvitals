@@ -10,14 +10,15 @@ app/
 │   └── layout.tsx
 ├── (dashboard)/                     # PWA 應用核心，底部手機導航列 (Tab Bar: 首頁 / 打卡 / 紀錄 / 設定；回診報告入口在首頁卡片與紀錄頁右上角)
 │   ├── layout.tsx
-│   ├── page.tsx                     # 總覽首頁：今日輸液/飲水達成度 + 今日狀態卡 + 7天體重趨勢
+│   ├── page.tsx                     # 首頁：今日照護（進度、狀態、打卡按鈕）+ 體重卡片 + 捷徑（ADR-013）
 │   ├── loading.tsx                  # 首頁骨架畫面
 │   ├── notifications/
 │   │   ├── page.tsx                 # 待處理協作邀請、本裝置推播與提醒設定入口
 │   │   ├── loading.tsx
 │   │   └── error.tsx                # 讀取失敗可重試
 │   ├── log/
-│   │   ├── page.tsx                 # 每日 10 秒極速輸入表單 (React Hook Form + Zod)
+│   │   ├── page.tsx                 # 今日進度 + 打卡表單 (React Hook Form + Zod) + 今日紀錄（ADR-013）
+│   │   ├── [id]/edit/page.tsx       # 編輯打卡紀錄（刪除在編輯頁）
 │   │   └── loading.tsx
 │   ├── records/
 │   │   ├── page.tsx                 # 摘要頁：每類資料一張卡片（ADR-012）
@@ -46,7 +47,7 @@ app/
         └── send-reminders/route.ts  # cron-job.org 排程觸發，掃描到期提醒並發送 Web Push
 ```
 
-> 紀錄頁時間篩選（[ADR-009](../05-decisions/ADR-009-records-period-filter-and-charts.md)）：篩選狀態放在 `/records?range=` 網址參數，`RecordsClient` 用 `useSearchParams` 讀取、`window.history.replaceState` 切換（Next.js 會同步到 `useSearchParams`，不觸發伺服器請求）；篩選與彙總在 client 端對已取得的資料計算，不另外發查詢。區間計算在 `lib/records-period.ts`。新增與編輯頁從 `?range=` 取回篩選，只接受合法值後再組回紀錄頁網址。趨勢圖在 `records/trend-charts.tsx`，時間軸使用 `chartjs-adapter-date-fns` 與 `date-fns`（皆為 MIT 授權的開源套件，非中國來源）。
+> 紀錄頁時間篩選（[ADR-009](../05-decisions/ADR-009-records-period-filter-and-charts.md)）：篩選狀態放在各詳細頁的網址參數（例如 `/records/kidney?range=`），`records/records-period.tsx` 的 `useRecordsPeriod` 用 `useSearchParams` 讀取、`window.history.replaceState` 切換（Next.js 會同步到 `useSearchParams`，不觸發伺服器請求）；篩選與彙總在 client 端對已取得的資料計算，不另外發查詢。區間計算在 `lib/records-period.ts`。新增與編輯頁從 `?range=` 取回篩選，只接受合法值後再組回詳細頁網址。趨勢圖在 `records/trend-charts.tsx`，時間軸使用 `chartjs-adapter-date-fns` 與 `date-fns`（皆為 MIT 授權的開源套件，非中國來源）。
 
 > `(dashboard)/` 下每個分頁路由都是各自獨立的 Server Component，每次切換分頁都會即時對 Supabase 發查詢；為了避免切換時畫面空白卡頓，每個分頁都補上對應內容形狀的 `loading.tsx` 骨架畫面（v1.2）。
 

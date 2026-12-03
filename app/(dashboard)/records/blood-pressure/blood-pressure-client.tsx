@@ -5,8 +5,8 @@ import { Card, CardContent } from '@/components/ui/card'
 import { describeBloodPressureReading } from '@/lib/blood-pressure'
 import { isOnOrAfter } from '@/lib/records-period'
 import type { BloodPressureReading } from '@/lib/schemas'
+import { RecordList, RecordRowLink } from '@/components/record-list'
 
-import { RecordList, RecordRowLink } from '../blood-test-summary'
 import {
   EmptyPeriod,
   formatLocalDateTime,

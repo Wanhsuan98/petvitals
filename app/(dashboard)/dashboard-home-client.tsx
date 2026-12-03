@@ -1,39 +1,28 @@
 'use client'
 
 import {
-  CategoryScale,
-  Chart as ChartJS,
-  Legend,
-  LinearScale,
-  LineElement,
-  PointElement,
-  Tooltip
-} from 'chart.js'
-import {
   Bell,
-  ClipboardCheck,
+  ChevronRight,
   Droplets,
   FileText,
   FlaskConical,
+  Plus,
   Syringe,
   TriangleAlert
 } from 'lucide-react'
 import { useMemo } from 'react'
 import Link from 'next/link'
-import { Line } from 'react-chartjs-2'
 
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Sparkline } from '@/components/sparkline'
 import { Progress, ProgressLabel, ProgressValue } from '@/components/ui/progress'
-import { calculateDailyProgress, checkWeightLossAlert } from '@/lib/clinical'
+import { calculateDailyProgress, checkWeightLossAlert, getDailyCareStatus } from '@/lib/clinical'
 import type { CatProfile, DailyCareLog } from '@/lib/schemas'
 import { useLocalTime } from '@/lib/use-local-time'
-import { toLocalDateString } from '@/lib/utils'
+import { cn, formatDateWithWeekday, toLocalDateString } from '@/lib/utils'
 
+import { formatWeightChange, summarizeRecentWeight, WEIGHT_TREND_WINDOW_DAYS } from './home-summary'
 import { QuickActionCard } from './quick-action-card'
-
-ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Tooltip, Legend)
-
-const WEIGHT_TREND_WINDOW_DAYS = 7
+import { formatShortDate } from './records/records-summary'
 
 function getGreeting(localTime: number | null): string {
   if (localTime === null) return '你好'
@@ -44,76 +33,78 @@ function getGreeting(localTime: number | null): string {
   return '晚安'
 }
 
+const STATUS_LABELS = {
+  NOT_STARTED: '尚未打卡',
+  IN_PROGRESS: '進行中',
+  COMPLETE: '✓ 今日完成'
+} as const
+
+function formatLogTime(recordedAt: string): string {
+  return new Date(recordedAt).toLocaleTimeString('zh-TW', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false
+  })
+}
+
+// 首頁：最上面回答「今天做完了沒」，再放體重與低頻捷徑。
+// 第 4 階段的 AI 照護摘要預定放在體重警報與體重卡片之間
 export function DashboardHomeClient({
   catProfile,
   dailyCareLogs,
-  pendingInvitationCount
+  pendingInvitationCount,
+  serverToday
 }: {
   catProfile: CatProfile
   dailyCareLogs: DailyCareLog[]
   pendingInvitationCount: number
+  // 伺服器端的台北日期，只用在還沒取得本地日期時的日期顯示
+  serverToday: string
 }) {
   const localTime = useLocalTime()
   const todayDate = localTime === null ? '' : toLocalDateString(new Date(localTime))
   const todayLogs = useMemo(
-    () => dailyCareLogs.filter((log) => log.date === todayDate),
+    () =>
+      dailyCareLogs
+        .filter((log) => log.date === todayDate)
+        .sort((a, b) => a.recordedAt.localeCompare(b.recordedAt)),
     [dailyCareLogs, todayDate]
   )
 
-  const progress = useMemo(
-    () => calculateDailyProgress(todayLogs, catProfile),
-    [todayLogs, catProfile]
-  )
+  const progress = calculateDailyProgress(todayLogs, catProfile)
+  const status = getDailyCareStatus(todayLogs.length, progress, catProfile)
   const weightAlert = useMemo(
     () => checkWeightLossAlert(dailyCareLogs, todayDate),
     [dailyCareLogs, todayDate]
   )
+  const weight = useMemo(
+    () => summarizeRecentWeight(dailyCareLogs, todayDate),
+    [dailyCareLogs, todayDate]
+  )
 
-  // 跟 calculateDailyProgress 算百分比用的是同一組原始數值，這裡只是額外算出來顯示
-  // 「80% · 120/150ml」這種含實際毫升數的格式，不值得為了這個display-only的需求
-  // 去改 calculateDailyProgress 的回傳型別
-  const totalFluidMl = useMemo(
-    () => todayLogs.reduce((sum, log) => sum + log.subQFluidMl, 0),
-    [todayLogs]
-  )
-  const totalWaterMl = useMemo(
-    () => todayLogs.reduce((sum, log) => sum + log.waterIntakeMl, 0),
-    [todayLogs]
-  )
+  // 跟 calculateDailyProgress 算百分比用的是同一組原始數值，這裡只是額外算出來顯示「80% · 120/150ml」
+  const totalFluidMl = todayLogs.reduce((sum, log) => sum + log.subQFluidMl, 0)
+  const totalWaterMl = todayLogs.reduce((sum, log) => sum + log.waterIntakeMl, 0)
   const fluidTargetMl = catProfile.subQFluidPrescribedMl * catProfile.subQFluidFrequencyPerDay
-
-  // 近 7 天每天最後一筆有效體重，用來畫趨勢圖
-  const weightTrend = useMemo(() => {
-    if (!todayDate) return []
-    const cutoffDate = new Date(`${todayDate}T00:00:00`)
-    // 含今天共 WEIGHT_TREND_WINDOW_DAYS 個日曆日，跟體重警報的窗口一致
-    cutoffDate.setDate(cutoffDate.getDate() - (WEIGHT_TREND_WINDOW_DAYS - 1))
-    const cutoff = toLocalDateString(cutoffDate)
-
-    const byDate = new Map<string, number>()
-    for (const log of [...dailyCareLogs].sort((a, b) => a.recordedAt.localeCompare(b.recordedAt))) {
-      if (log.date < cutoff || typeof log.weightKg !== 'number') continue
-      byDate.set(log.date, log.weightKg)
-    }
-
-    return [...byDate.entries()].sort(([a], [b]) => a.localeCompare(b))
-  }, [dailyCareLogs, todayDate])
+  const lastLog = todayLogs.at(-1)
+  const displayToday = todayDate || serverToday
 
   return (
     <div className="space-y-4">
-      <div className="flex items-start justify-between">
-        <div>
-          <h1 className="font-heading text-[26px] font-bold tracking-tight">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="font-heading text-[22px] font-bold tracking-tight">
             {getGreeting(localTime)}，{catProfile.name} 今天還好嗎？
           </h1>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            慢慢來，你已經照顧得很棒了。
+          {/* 還沒取得本地日期時保留一行高度，避免載入後版面往下跳 */}
+          <p className="mt-1 min-h-5 text-sm text-muted-foreground">
+            {todayDate && formatDateWithWeekday(todayDate)}
           </p>
         </div>
         <Link
           href="/notifications"
           aria-label={`通知中心，${pendingInvitationCount} 則待處理邀請`}
-          className="relative mt-1 flex size-11 shrink-0 items-center justify-center rounded-full bg-secondary text-secondary-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          className="relative flex size-11 shrink-0 items-center justify-center rounded-full bg-secondary text-secondary-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
           <Bell className="size-5" aria-hidden="true" />
           {pendingInvitationCount > 0 && (
@@ -127,61 +118,29 @@ export function DashboardHomeClient({
         </Link>
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
-        <QuickActionCard
-          href="/log"
-          icon={ClipboardCheck}
-          tint="sage"
-          title="完成今日打卡"
-          description="記下今天的照護"
-        />
-        <QuickActionCard
-          href="/records/new"
-          icon={FlaskConical}
-          tint="terracotta"
-          title="新增血檢紀錄"
-          description="保存重要數值"
-        />
-        <QuickActionCard
-          href={`/report/${catProfile.id}`}
-          icon={FileText}
-          tint="gold"
-          title="回診摘要報告"
-          description="帶著紀錄去看診"
-        />
-        <QuickActionCard
-          href="/settings/reminders"
-          icon={Bell}
-          tint="lavender"
-          title="提醒排程"
-          description="準時做好每一步"
-        />
-      </div>
-
-      {weightAlert.isAlert && (
-        <div
-          role="alert"
-          className="flex items-start gap-2 rounded-lg border border-destructive bg-destructive/10 p-4 text-sm font-medium text-destructive"
-        >
-          <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-          <span>
-            體重在近 {WEIGHT_TREND_WINDOW_DAYS} 天內下滑了 {weightAlert.dropRate}
-            %，建議留意並諮詢獸醫師。
-          </span>
+      <section
+        aria-labelledby="today-care-title"
+        className="space-y-4 rounded-[22px] bg-card p-4 pt-5 shadow-(--card-shadow)"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <h2 id="today-care-title" className="font-heading text-[17px] font-bold">
+            今日照護
+          </h2>
+          {todayDate && (
+            <span
+              className={cn(
+                'rounded-full px-3 py-1 text-xs',
+                status === 'COMPLETE'
+                  ? 'bg-primary font-semibold text-primary-foreground'
+                  : 'bg-secondary font-medium text-secondary-foreground'
+              )}
+            >
+              {STATUS_LABELS[status]}
+            </span>
+          )}
         </div>
-      )}
 
-      <Card>
-        <CardHeader className="flex items-center justify-between">
-          <div>
-            <CardTitle>今日狀態</CardTitle>
-            <CardDescription className="mt-1">{todayDate || '載入本地日期…'}</CardDescription>
-          </div>
-          <span className="rounded-full bg-secondary px-3 py-1 text-xs font-medium text-secondary-foreground">
-            進行中
-          </span>
-        </CardHeader>
-        <CardContent className="space-y-5">
+        {fluidTargetMl > 0 && (
           <Progress value={progress.fluidProgressPercent}>
             <div className="flex w-full items-center justify-between text-sm">
               <div className="flex items-center gap-1.5">
@@ -196,54 +155,95 @@ export function DashboardHomeClient({
               </strong>
             </div>
           </Progress>
+        )}
 
-          <Progress value={progress.waterProgressPercent} indicatorClassName="bg-accent">
-            <div className="flex w-full items-center justify-between text-sm">
-              <div className="flex items-center gap-1.5">
-                <Droplets className="size-4 text-muted-foreground" aria-hidden="true" />
-                <ProgressLabel>飲水量</ProgressLabel>
-              </div>
-              <strong className="font-semibold text-accent-text">
-                <ProgressValue>{(_, value) => `${value}%`}</ProgressValue>{' '}
-                <span className="font-normal text-muted-foreground">
-                  · {totalWaterMl} / {catProfile.dailyFluidTargetMl} ml
-                </span>
-              </strong>
+        <Progress value={progress.waterProgressPercent} indicatorClassName="bg-accent">
+          <div className="flex w-full items-center justify-between text-sm">
+            <div className="flex items-center gap-1.5">
+              <Droplets className="size-4 text-muted-foreground" aria-hidden="true" />
+              <ProgressLabel>飲水量</ProgressLabel>
             </div>
-          </Progress>
-        </CardContent>
-      </Card>
+            <strong className="font-semibold text-accent-text">
+              <ProgressValue>{(_, value) => `${value}%`}</ProgressValue>{' '}
+              <span className="font-normal text-muted-foreground">
+                · {totalWaterMl} / {catProfile.dailyFluidTargetMl} ml
+              </span>
+            </strong>
+          </div>
+        </Progress>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{WEIGHT_TREND_WINDOW_DAYS} 天體重趨勢</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {weightTrend.length > 0 ? (
-            <Line
-              role="img"
-              aria-label={`近 ${WEIGHT_TREND_WINDOW_DAYS} 天體重趨勢圖，詳細數值請至血檢紀錄頁查看`}
-              data={{
-                labels: weightTrend.map(([date]) => date),
-                datasets: [
-                  {
-                    label: '體重 (kg)',
-                    data: weightTrend.map(([, weightKg]) => weightKg),
-                    borderColor: '#557a63',
-                    backgroundColor: '#557a63'
-                  }
-                ]
-              }}
-              options={{ responsive: true }}
-            />
-          ) : (
+        <p className="min-h-4 text-xs text-muted-foreground">
+          {todayDate &&
+            (lastLog
+              ? `今天打卡 ${todayLogs.length} 次・最後一次 ${formatLogTime(lastLog.recordedAt)}`
+              : '今天還沒打卡')}
+        </p>
+
+        <Link
+          href="/log"
+          className="flex h-[50px] items-center justify-center gap-2 rounded-[14px] bg-primary text-base font-bold text-primary-foreground transition-transform focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:scale-[0.98]"
+        >
+          <Plus className="size-5" aria-hidden="true" />
+          打卡
+        </Link>
+      </section>
+
+      {weightAlert.isAlert && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-lg border border-destructive bg-destructive/10 p-4 text-sm font-medium text-destructive"
+        >
+          <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <span>
+            體重在近 {WEIGHT_TREND_WINDOW_DAYS} 天內下滑了 {weightAlert.dropRate}
+            %，建議留意並諮詢獸醫師。
+          </span>
+        </div>
+      )}
+
+      <Link
+        href="/records/weight"
+        className="flex min-h-14 items-center gap-3 rounded-[18px] bg-card p-4 shadow-(--card-shadow) transition-colors hover:bg-secondary/50"
+      >
+        <div className="min-w-0 flex-1 space-y-0.5">
+          <div className="flex items-baseline justify-between gap-2 text-sm">
+            <span className="font-semibold">體重</span>
+            {weight.latest && (
+              <span className="text-xs text-muted-foreground">
+                {formatShortDate(weight.latest.date, displayToday)}
+              </span>
+            )}
+          </div>
+          {weight.latest ? (
             <p className="text-sm text-muted-foreground">
-              近 {WEIGHT_TREND_WINDOW_DAYS}{' '}
-              天尚無體重紀錄，先到「打卡」頁記錄體重後這裡會出現趨勢圖。
+              <span className="text-xl font-bold text-foreground tabular-nums">
+                {weight.latest.weightKg}
+              </span>{' '}
+              kg
+              {weight.changeKg !== null && `　${formatWeightChange(weight.changeKg)}`}
             </p>
+          ) : (
+            <p className="text-sm text-muted-foreground">尚無體重紀錄，打卡時可以一起記錄</p>
           )}
-        </CardContent>
-      </Card>
+        </div>
+        <Sparkline values={weight.trend} color="var(--chart-1)" />
+        <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      </Link>
+
+      <div className="grid grid-cols-2 gap-2.5">
+        <QuickActionCard
+          href="/records/new"
+          icon={FlaskConical}
+          tint="terracotta"
+          title="新增血檢"
+        />
+        <QuickActionCard
+          href={`/report/${catProfile.id}`}
+          icon={FileText}
+          tint="gold"
+          title="回診報告"
+        />
+      </div>
     </div>
   )
 }

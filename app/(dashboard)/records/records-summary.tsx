@@ -28,6 +28,8 @@ import { formatUrineResults } from '@/lib/urine-test'
 import { useLocalTime } from '@/lib/use-local-time'
 import { toLocalDateString } from '@/lib/utils'
 
+import { Sparkline } from '@/components/sparkline'
+
 import { formatStageNumber } from './blood-test-summary'
 import { localDateOf } from './records-period'
 
@@ -40,33 +42,6 @@ const SPARKLINE_POINTS = 6
 export function formatShortDate(date: string, today: string): string {
   const [year, month, day] = date.split('-')
   return year === today.slice(0, 4) ? `${month}/${day}` : `${year}/${month}/${day}`
-}
-
-// 卡片右側的小趨勢線，只表達走向，數值在卡片上與詳細頁；對輔助技術隱藏
-function Sparkline({ values, color }: { values: readonly number[]; color: string }) {
-  if (values.length < 2) return null
-  const min = Math.min(...values)
-  const max = Math.max(...values)
-  const span = max - min || 1
-  const points = values
-    .map((value, index) => {
-      const x = 2 + (index / (values.length - 1)) * 60
-      const y = 28 - ((value - min) / span) * 24
-      return `${x.toFixed(1)},${y.toFixed(1)}`
-    })
-    .join(' ')
-  return (
-    <svg width="64" height="32" viewBox="0 0 64 32" aria-hidden="true" className="shrink-0">
-      <polyline
-        points={points}
-        fill="none"
-        style={{ stroke: color }}
-        strokeWidth="2.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  )
 }
 
 function SummaryCard({

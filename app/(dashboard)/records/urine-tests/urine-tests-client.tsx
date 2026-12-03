@@ -4,8 +4,8 @@ import { Badge } from '@/components/ui/badge'
 import { isOnOrAfter } from '@/lib/records-period'
 import type { UrineTest } from '@/lib/schemas'
 import { describeUrineTest, formatUrineResults } from '@/lib/urine-test'
+import { RecordList, RecordRowLink } from '@/components/record-list'
 
-import { RecordList, RecordRowLink } from '../blood-test-summary'
 import { EmptyPeriod, PeriodFilter, useRecordsPeriod } from '../records-period'
 
 // 尿檢詳細頁：所有尿檢。點一筆進編輯頁，刪除也在編輯頁（ADR-012）。

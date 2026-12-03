@@ -224,6 +224,21 @@ export function calculateDailyProgress(
   }
 }
 
+// 首頁「今日照護」的狀態標籤：還沒打卡、進行中、今日完成。
+// 輸液與飲水都達到目標才算完成；醫囑沒有開輸液（單次量為 0）時只看飲水
+export type DailyCareStatus = 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETE'
+
+export function getDailyCareStatus(
+  todayLogCount: number,
+  progress: { fluidProgressPercent: number; waterProgressPercent: number },
+  cat: Pick<CatProfile, 'subQFluidPrescribedMl' | 'subQFluidFrequencyPerDay'>
+): DailyCareStatus {
+  if (todayLogCount === 0) return 'NOT_STARTED'
+  const hasFluidTarget = cat.subQFluidPrescribedMl * cat.subQFluidFrequencyPerDay > 0
+  const isFluidDone = !hasFluidTarget || progress.fluidProgressPercent >= 100
+  return isFluidDone && progress.waterProgressPercent >= 100 ? 'COMPLETE' : 'IN_PROGRESS'
+}
+
 export type DailyCareSummaryPoint = {
   date: string
   weightKg: number | undefined

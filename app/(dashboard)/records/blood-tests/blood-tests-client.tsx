@@ -12,8 +12,9 @@ import {
   PHOSPHORUS_STATUS_LABELS
 } from '@/lib/clinical'
 import type { BloodTest, CatProfile } from '@/lib/schemas'
+import { RecordList, RecordRowLink } from '@/components/record-list'
 
-import { RecordList, RecordRowLink, summarizeBloodTest } from '../blood-test-summary'
+import { summarizeBloodTest } from '../blood-test-summary'
 
 const PAGE_SIZE = 10
 

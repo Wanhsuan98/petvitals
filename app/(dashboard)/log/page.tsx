@@ -11,6 +11,8 @@ export default async function LogPage() {
     <LogForm
       dailyCareLogs={dailyCareLogs}
       prescribedSubQFluidMl={catProfile.subQFluidPrescribedMl}
+      fluidTargetMl={catProfile.subQFluidPrescribedMl * catProfile.subQFluidFrequencyPerDay}
+      waterTargetMl={catProfile.dailyFluidTargetMl}
     />
   )
 }

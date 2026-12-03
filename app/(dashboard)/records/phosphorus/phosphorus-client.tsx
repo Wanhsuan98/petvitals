@@ -13,8 +13,9 @@ import {
 } from '@/lib/clinical'
 import { isOnOrAfter } from '@/lib/records-period'
 import type { BloodTest, CatProfile } from '@/lib/schemas'
+import { RecordList, RecordRowLink } from '@/components/record-list'
 
-import { formatStageNumber, RecordList, RecordRowLink } from '../blood-test-summary'
+import { formatStageNumber } from '../blood-test-summary'
 import { EmptyPeriod, PeriodFilter, useRecordsPeriod } from '../records-period'
 import { reportHref } from '../report-origin'
 import { InstrumentLegend, PhosphorusChart, PhosphorusLimitLegend } from '../trend-charts'
