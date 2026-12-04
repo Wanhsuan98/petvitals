@@ -47,7 +47,7 @@ Zod 與資料庫 check 各有一份，調整時兩邊要一起改：
 - **發炎或出血用欄位記錄**：IRIS 要求 UPC 的前提是沒有泌尿道發炎或出血。第 3c 步據此提醒「這次 UPC 可能受發炎或出血影響」（使用者決定，2026-12-02）。
 - **權限**：飼主與 accepted caregiver 都能新增、編輯、刪除（RLS 用 `owns_cat_profile` / `is_accepted_caregiver`，與血檢、血壓相同）。編輯與刪除在 RLS 擋下時回傳 0 筆，資料層會回報「找不到這筆尿檢紀錄」。
 - **刪除貓咪時**，尿檢紀錄一併刪除（`on delete cascade`）。
-- **不在這一步判讀**：第 3b 步只記錄與列出，不顯示子分期區間，也不畫趨勢圖。
+- **判讀在第 3c 步**：只採計有 `upc` 的紀錄，`inflammation_signs = PRESENT` 時加警示，規則見 [iris-substage.md](../03-domain-logic/iris-substage.md)。
 
 ## Related Documents
 

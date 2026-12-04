@@ -18,7 +18,14 @@ import { Line } from 'react-chartjs-2'
 
 import { getPhosphorusTarget, type WeightFluidTrendPoint } from '@/lib/clinical'
 import { getResultValue, toAnalyteSeries, type AnalytePoint } from '@/lib/blood-test-results'
-import type { BloodTest, BloodTestAnalyte, CatProfile } from '@/lib/schemas'
+import { BLOOD_PRESSURE_SUBSTAGE_BANDS, PROTEINURIA_SUBSTAGE_BANDS } from '@/lib/iris-substage'
+import type {
+  BloodPressureReading,
+  BloodTest,
+  BloodTestAnalyte,
+  CatProfile,
+  UrineTest
+} from '@/lib/schemas'
 
 import {
   buildInstrumentStyles,
@@ -43,7 +50,12 @@ const COLORS = {
   phosphorus: '#d4a84f',
   limit: '#b4463c',
   // 下限用中性灰，跟上限的紅色區分：偏低同樣要留意，但不是同一條線
-  lowerLimit: '#7a7a72'
+  lowerLimit: '#7a7a72',
+  // 血壓與 UPC 的線要和綠、黃、橘、紅的子分期色帶分得開，用深藍
+  bloodPressure: '#2f6f8f',
+  upc: '#2f6f8f',
+  // 空心點的填色：卡片底色
+  hollowPoint: '#fffcf7'
 }
 
 // 資料點超過這個數量就不畫圓點，避免擠成一團；點擊或滑過仍會顯示該日期的數值
@@ -159,31 +171,53 @@ const LEGEND_SWATCH_ALPHA = 0.55
 // SDMA 用虛線，提醒不要拿 SDMA 線去對肌酸酐的色帶；圖例共用同一組虛線樣式
 const SDMA_LINE_DASH = [6, 4] as const
 
-// 在資料線之前畫背景色帶，色帶左上角標示分期
-const creatinineBandsPlugin: Plugin<'line'> = {
-  id: 'creatinineStageBands',
-  beforeDatasetsDraw(chart) {
-    const { ctx, chartArea, scales } = chart
-    const yScale = scales.y
-    if (!yScale) return
+// 在資料線之前畫背景色帶，色帶左上角標示分期或子分期。肌酸酐分期、血壓與蛋白尿子分期共用
+interface ChartBand {
+  label: string
+  from: number
+  to: number
+  rgb: string
+  alpha?: number
+}
 
-    ctx.save()
-    for (const band of CREATININE_STAGE_BANDS) {
-      if (band.from >= yScale.max) continue
-      const top = yScale.getPixelForValue(Math.min(band.to, yScale.max))
-      const bottom = yScale.getPixelForValue(Math.max(band.from, yScale.min))
-      ctx.fillStyle = `rgba(${band.rgb}, ${band.alpha})`
-      ctx.fillRect(chartArea.left, top, chartArea.right - chartArea.left, bottom - top)
-      if (bottom - top >= 14) {
-        ctx.fillStyle = 'rgba(60, 60, 60, 0.55)'
-        ctx.font = '11px sans-serif'
-        ctx.textBaseline = 'top'
-        ctx.fillText(band.label, chartArea.left + 4, top + 2)
+const DEFAULT_BAND_ALPHA = 0.16
+
+function stageBandsPlugin(id: string, bands: readonly ChartBand[]): Plugin<'line'> {
+  return {
+    id,
+    beforeDatasetsDraw(chart) {
+      const { ctx, chartArea, scales } = chart
+      const yScale = scales.y
+      if (!yScale) return
+
+      ctx.save()
+      for (const band of bands) {
+        if (band.from >= yScale.max || band.to <= yScale.min) continue
+        const top = yScale.getPixelForValue(Math.min(band.to, yScale.max))
+        const bottom = yScale.getPixelForValue(Math.max(band.from, yScale.min))
+        ctx.fillStyle = `rgba(${band.rgb}, ${band.alpha ?? DEFAULT_BAND_ALPHA})`
+        ctx.fillRect(chartArea.left, top, chartArea.right - chartArea.left, bottom - top)
+        if (bottom - top >= 14) {
+          ctx.fillStyle = 'rgba(60, 60, 60, 0.55)'
+          ctx.font = '11px sans-serif'
+          ctx.textBaseline = 'top'
+          ctx.fillText(band.label, chartArea.left + 4, top + 2)
+        }
       }
+      ctx.restore()
     }
-    ctx.restore()
   }
 }
+
+const creatinineBandsPlugin = stageBandsPlugin('creatinineStageBands', CREATININE_STAGE_BANDS)
+const bloodPressureBandsPlugin = stageBandsPlugin(
+  'bloodPressureSubstageBands',
+  BLOOD_PRESSURE_SUBSTAGE_BANDS
+)
+const proteinuriaBandsPlugin = stageBandsPlugin(
+  'proteinuriaSubstageBands',
+  PROTEINURIA_SUBSTAGE_BANDS
+)
 
 // 血磷上限虛線：畫成橫跨整個圖的水平線，只有一筆血檢時也看得到
 // 腎病控制目標的上下限虛線：上限依目前分期（紅色長虛線），下限 2.7 各期相同（灰色短點線）。
@@ -493,12 +527,13 @@ export function KidneyMarkersLegend({ tests }: { tests: BloodTest[] }) {
   )
 }
 
-// 收縮壓趨勢（ADR-012，血壓詳細頁）。只畫數值，不畫子分期色帶：子分期依多次量測判斷，
-// 留到 ADR-011 第 3c 步一起設計。x 用測量時間（ISO），同一天量兩次也分得開
+// 收縮壓趨勢（血壓詳細頁）。背景是 IRIS 血壓子分期色帶（ADR-011 第 3c 步）：
+// 色帶只標示區間，子分期依多次量測判斷。在醫院量畫實心點、在家量畫空心點，不只靠顏色區分。
+// x 用測量時間（ISO），同一天量兩次也分得開
 export function BloodPressureChart({
   readings
 }: {
-  readings: readonly { measuredAt: string; systolicMmHg: number }[]
+  readings: readonly Pick<BloodPressureReading, 'measuredAt' | 'systolicMmHg' | 'setting'>[]
 }) {
   const points = [...readings].sort((a, b) => a.measuredAt.localeCompare(b.measuredAt))
   const maxSystolic = Math.max(0, ...points.map((point) => point.systolicMmHg))
@@ -508,9 +543,15 @@ export function BloodPressureChart({
         label: '收縮壓 (mmHg)',
         data: points.map((point) => ({ x: point.measuredAt, y: point.systolicMmHg })),
         yAxisID: 'y',
-        borderColor: COLORS.weight,
-        backgroundColor: COLORS.weight,
-        pointRadius: pointRadiusFor(points.length),
+        borderColor: COLORS.bloodPressure,
+        backgroundColor: COLORS.bloodPressure,
+        pointBackgroundColor: points.map((point) =>
+          point.setting === 'HOME' ? COLORS.hollowPoint : COLORS.bloodPressure
+        ),
+        pointBorderColor: COLORS.bloodPressure,
+        pointBorderWidth: 2,
+        // 實心／空心要看得出來，點數多時仍保留小圓點
+        pointRadius: points.length > MAX_POINTS_WITH_MARKERS ? 2 : 4,
         tension: 0.2
       }
     ]
@@ -518,19 +559,147 @@ export function BloodPressureChart({
 
   return (
     <Line
-      aria-label={`收縮壓趨勢圖，共 ${points.length} 次量測，各次數值請見下方清單`}
+      aria-label={`收縮壓趨勢圖，共 ${points.length} 次量測，背景色帶為 IRIS 血壓子分期區間，各次數值請見下方清單`}
       data={data}
+      plugins={[bloodPressureBandsPlugin]}
       options={baseOptions({
         y: {
           type: 'linear',
           position: 'left',
-          // 至少顯示 100–200，單次量測時也看得出高低
+          // 至少顯示 100–200，四段色帶都看得到，單次量測時也看得出高低
           suggestedMin: 100,
           suggestedMax: Math.max(200, maxSystolic + 10),
           title: { display: true, text: 'mmHg' }
         }
       })}
     />
+  )
+}
+
+// UPC 趨勢（尿檢詳細頁）。背景是 IRIS 蛋白尿子分期色帶；有發炎或出血跡象的那次畫成三角形，
+// 提醒那個數值可能偏高（判讀前提是沒有泌尿道發炎或出血）
+export function UpcChart({
+  tests
+}: {
+  tests: readonly Pick<UrineTest, 'testDate' | 'upc' | 'inflammationSigns'>[]
+}) {
+  const points = tests
+    .flatMap((test) => (test.upc === undefined ? [] : [{ ...test, upc: test.upc }]))
+    .sort((a, b) => a.testDate.localeCompare(b.testDate))
+  const maxUpc = Math.max(0, ...points.map((point) => point.upc))
+  const data: TimeLineData = {
+    datasets: [
+      {
+        label: 'UPC',
+        data: points.map((point) => ({ x: point.testDate, y: point.upc })),
+        yAxisID: 'y',
+        borderColor: COLORS.upc,
+        backgroundColor: COLORS.upc,
+        pointStyle: points.map((point) =>
+          point.inflammationSigns === 'PRESENT' ? 'triangle' : 'circle'
+        ),
+        pointRadius: points.map((point) => (point.inflammationSigns === 'PRESENT' ? 6 : 4)),
+        tension: 0.2
+      }
+    ]
+  }
+
+  return (
+    <Line
+      aria-label={`UPC 趨勢圖，共 ${points.length} 次檢驗，背景色帶為 IRIS 蛋白尿子分期區間，各次數值請見下方清單`}
+      data={data}
+      plugins={[proteinuriaBandsPlugin]}
+      options={baseOptions({
+        y: {
+          type: 'linear',
+          position: 'left',
+          // 至少顯示 0–0.6，三段色帶都看得到
+          min: 0,
+          suggestedMax: Math.max(0.6, Math.ceil((maxUpc + 0.1) * 10) / 10),
+          title: { display: true, text: 'UPC' }
+        }
+      })}
+    />
+  )
+}
+
+function BandSwatch({ rgb }: { rgb: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="inline-block h-3 w-5 shrink-0 rounded-[2px]"
+      style={{ backgroundColor: `rgba(${rgb}, ${LEGEND_SWATCH_ALPHA})` }}
+    />
+  )
+}
+
+function BandLegendList({
+  bands
+}: {
+  bands: readonly { label: string; range: string; rgb: string }[]
+}) {
+  return (
+    <ul className="flex flex-wrap gap-x-3 gap-y-1">
+      {bands.map((band) => (
+        <li key={band.label} className="flex items-center gap-1.5">
+          <BandSwatch rgb={band.rgb} />
+          <span>{`${band.label} ${band.range}`}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function DotSwatch({ isHollow }: { isHollow: boolean }) {
+  return (
+    <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" className="shrink-0">
+      <circle
+        cx="6"
+        cy="6"
+        r="4"
+        fill={isHollow ? COLORS.hollowPoint : COLORS.bloodPressure}
+        stroke={COLORS.bloodPressure}
+        strokeWidth="2"
+      />
+    </svg>
+  )
+}
+
+export function BloodPressureLegend({ hasHome }: { hasHome: boolean }) {
+  return (
+    <div className="space-y-1.5 text-xs text-muted-foreground">
+      <p>背景色帶：IRIS 血壓子分期區間（貓，收縮壓 mmHg）</p>
+      <BandLegendList bands={BLOOD_PRESSURE_SUBSTAGE_BANDS} />
+      {hasHome && (
+        <ul className="flex flex-wrap gap-x-3 gap-y-1">
+          <li className="flex items-center gap-1.5">
+            <DotSwatch isHollow={false} />
+            <span>在醫院量</span>
+          </li>
+          <li className="flex items-center gap-1.5">
+            <DotSwatch isHollow />
+            <span>在家量（不列入子分期參考）</span>
+          </li>
+        </ul>
+      )}
+    </div>
+  )
+}
+
+export function UpcLegend({ hasInflammation }: { hasInflammation: boolean }) {
+  return (
+    <div className="space-y-1.5 text-xs text-muted-foreground">
+      <p>背景色帶：IRIS 蛋白尿子分期區間（貓，UPC）</p>
+      <BandLegendList bands={PROTEINURIA_SUBSTAGE_BANDS} />
+      {hasInflammation && (
+        <p className="flex items-center gap-1.5">
+          <span className="text-[#2f6f8f]">
+            <PointStyleSwatch style="triangle" />
+          </span>
+          <span>三角形：那次有發炎或出血跡象，UPC 可能偏高</span>
+        </p>
+      )}
+    </div>
   )
 }
 

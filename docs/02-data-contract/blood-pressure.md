@@ -42,7 +42,7 @@ Zod 與資料庫 check 各有一份，調整時兩邊要一起改：
 - **權限**：飼主與 accepted caregiver 都能新增、編輯、刪除（RLS 用 `owns_cat_profile` / `is_accepted_caregiver`，與血檢相同）。編輯與刪除在 RLS 擋下時回傳 0 筆，資料層會回報「找不到這筆血壓紀錄」，不會假裝成功。
 - **刪除貓咪時**，血壓紀錄一併刪除（`on delete cascade`）。
 - **時間顯示**：清單依裝置本地時間顯示日期與時間；伺服器渲染時（還不知道裝置時區）改用台北日期，避免深夜的紀錄落在不同日期、造成 hydration 不一致。
-- **不在這一步判讀**：第 3a 步只記錄與列出，不顯示子分期區間，也不畫趨勢圖。子分期見第 3c 步；趨勢圖併入 ADR-011「後續待辦：其他血檢項目的趨勢圖」一起決定。
+- **判讀在第 3c 步**：子分期參考只採計 `setting = CLINIC` 的紀錄，規則見 [iris-substage.md](../03-domain-logic/iris-substage.md)。
 
 ## Related Documents
 
