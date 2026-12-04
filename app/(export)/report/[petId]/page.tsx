@@ -1,14 +1,31 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
 import { redirect } from 'next/navigation'
 
 import { listBloodPressureReadings } from '@/lib/data/blood-pressure'
 import { listBloodTests } from '@/lib/data/blood-tests'
 import { listDailyCareLogs } from '@/lib/data/daily-care-logs'
+import { listPrescriptions } from '@/lib/data/prescriptions'
 import { listUrineTests } from '@/lib/data/urine-tests'
 import { parseReportPeriod } from '@/lib/report-period'
 import { requireCatProfile } from '@/lib/require-cat-profile'
+import type { Prescription } from '@/lib/schemas'
 import { toTaipeiDateString } from '@/lib/utils'
 
 import { ReportView } from './report-view'
+
+// 用藥清單讀不到時不讓整份報告失敗，也不能靜默不顯示（看起來像「沒有用藥」會誤導獸醫）：
+// 回傳 null，報告在那一區顯示讀取失敗（ADR-015）
+async function getPrescriptionsOrNull(
+  supabase: SupabaseClient,
+  petId: string
+): Promise<Prescription[] | null> {
+  try {
+    return await listPrescriptions(supabase, petId)
+  } catch (error) {
+    console.error('讀取醫囑與用藥失敗，報告的用藥區塊改顯示讀取失敗', error)
+    return null
+  }
+}
 
 // 獸醫回診專用 A4 橫式列印佈局
 export default async function ReportPage({
@@ -26,12 +43,14 @@ export default async function ReportPage({
     redirect(`/report/${catProfile.id}`)
   }
 
-  const [dailyCareLogs, bloodTests, bloodPressureReadings, urineTests] = await Promise.all([
-    listDailyCareLogs(supabase, catProfile.id),
-    listBloodTests(supabase, catProfile.id),
-    listBloodPressureReadings(supabase, catProfile.id),
-    listUrineTests(supabase, catProfile.id)
-  ])
+  const [dailyCareLogs, bloodTests, bloodPressureReadings, urineTests, prescriptions] =
+    await Promise.all([
+      listDailyCareLogs(supabase, catProfile.id),
+      listBloodTests(supabase, catProfile.id),
+      listBloodPressureReadings(supabase, catProfile.id),
+      listUrineTests(supabase, catProfile.id),
+      getPrescriptionsOrNull(supabase, catProfile.id)
+    ])
 
   return (
     <ReportView
@@ -40,6 +59,7 @@ export default async function ReportPage({
       bloodTests={bloodTests}
       bloodPressureReadings={bloodPressureReadings}
       urineTests={urineTests}
+      prescriptions={prescriptions}
       serverToday={toTaipeiDateString(new Date())}
       initialPeriod={parseReportPeriod(range)}
     />

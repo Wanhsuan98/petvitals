@@ -2,7 +2,9 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { listDailyCareLogs } from '@/lib/data/daily-care-logs'
 import { countPendingInvitationsForUser } from '@/lib/data/pet-caregivers'
+import { listPrescriptions } from '@/lib/data/prescriptions'
 import { requireCatProfile } from '@/lib/require-cat-profile'
+import type { Prescription } from '@/lib/schemas'
 import { toTaipeiDateString } from '@/lib/utils'
 
 import { DashboardHomeClient } from './dashboard-home-client'
@@ -21,11 +23,22 @@ async function getPendingInvitationCount(
   }
 }
 
+// 用藥卡片同樣是輔助資訊（ADR-015）：讀取失敗時不顯示卡片，打卡與今日狀態照常可用
+async function getPrescriptions(supabase: SupabaseClient, petId: string): Promise<Prescription[]> {
+  try {
+    return await listPrescriptions(supabase, petId)
+  } catch (error) {
+    console.error('讀取醫囑與用藥失敗，首頁先不顯示用藥卡片', error)
+    return []
+  }
+}
+
 export default async function DashboardHomePage() {
   const { supabase, catProfile, userId } = await requireCatProfile()
-  const [dailyCareLogs, pendingInvitationCount] = await Promise.all([
+  const [dailyCareLogs, pendingInvitationCount, prescriptions] = await Promise.all([
     listDailyCareLogs(supabase, catProfile.id),
-    getPendingInvitationCount(supabase, userId)
+    getPendingInvitationCount(supabase, userId),
+    getPrescriptions(supabase, catProfile.id)
   ])
 
   return (
@@ -33,6 +46,7 @@ export default async function DashboardHomePage() {
       catProfile={catProfile}
       dailyCareLogs={dailyCareLogs}
       pendingInvitationCount={pendingInvitationCount}
+      prescriptions={prescriptions}
       serverToday={toTaipeiDateString(new Date())}
     />
   )

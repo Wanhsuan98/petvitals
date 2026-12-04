@@ -5,6 +5,7 @@ import { PushSubscribeToggle } from '@/components/push-subscribe-toggle'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { getCatProfile } from '@/lib/data/cat-profile'
 import { listReminderSchedulesForPet } from '@/lib/data/reminder-schedules'
+import { originBackHref, parseOrigin, type OriginParams } from '@/lib/navigation-origin'
 import { createClient } from '@/lib/supabase/server'
 
 import { ReminderScheduleForm } from './reminder-schedule-form'
@@ -12,7 +13,13 @@ import { ReminderScheduleList } from './reminder-schedule-list'
 
 // owner 可以管理（新增/啟用停用/刪除），accepted caregiver 只能看跟開啟自己裝置的推播；
 // 沒有可存取的貓就導回 /settings 先建檔/等待邀請
-export default async function RemindersPage() {
+// 從設定頁或通知中心進來，返回時回到原本那一頁（ADR-016）
+export default async function RemindersPage({
+  searchParams
+}: {
+  searchParams: Promise<OriginParams>
+}) {
+  const backHref = originBackHref(parseOrigin(await searchParams, ['notifications']), '/settings')
   const supabase = await createClient()
   const {
     data: { user }
@@ -27,7 +34,7 @@ export default async function RemindersPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="主動提醒排程" backHref="/settings" />
+      <PageHeader title="主動提醒排程" backHref={backHref} />
       <Card>
         <CardHeader>
           <CardTitle>推播通知</CardTitle>

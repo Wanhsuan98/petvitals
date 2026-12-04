@@ -179,7 +179,7 @@ export function RecordsSummary({
           <Button
             size="sm"
             nativeButton={false}
-            render={<Link href="/records/new">新增血檢</Link>}
+            render={<Link href="/records/new?from=records">新增血檢</Link>}
           />
         </div>
       </div>
@@ -355,7 +355,10 @@ export function RecordsSummary({
 
       <p className="text-xs text-muted-foreground">
         警示與分期提示僅供參考，不構成醫療建議。
-        <Link href="/service#medical-disclaimer" className="underline underline-offset-4">
+        <Link
+          href="/service?from=records#medical-disclaimer"
+          className="underline underline-offset-4"
+        >
           醫療免責聲明
         </Link>
       </p>

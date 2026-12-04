@@ -25,9 +25,12 @@ export function useRecordsPeriod(serverToday: string) {
   const period = parseRecordsPeriod(useSearchParams().get('range'))
   const periodStart = getPeriodStartDate(period, todayDate)
 
-  // replaceState：不在瀏覽紀錄多塞一筆，也不觸發伺服器重新渲染
+  // replaceState：不在瀏覽紀錄多塞一筆，也不觸發伺服器重新渲染。
+  // 保留網址上其他參數（例如從首頁進來的 ?from=home，ADR-016），重新整理後返回仍回到原本那一頁
   function changePeriod(nextPeriod: RecordsPeriod) {
-    window.history.replaceState(null, '', `?range=${nextPeriod}`)
+    const params = new URLSearchParams(window.location.search)
+    params.set('range', nextPeriod)
+    window.history.replaceState(null, '', `?${params.toString()}`)
   }
 
   return { period, periodStart, changePeriod, todayDate, isLocalReady }

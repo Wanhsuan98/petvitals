@@ -6,7 +6,8 @@ import { CatProfileSchema } from '@/lib/schemas'
 const mocks = vi.hoisted(() => ({
   requireCatProfile: vi.fn(),
   listDailyCareLogs: vi.fn(),
-  countPendingInvitations: vi.fn()
+  countPendingInvitations: vi.fn(),
+  listPrescriptions: vi.fn()
 }))
 
 vi.mock('@/lib/require-cat-profile', () => ({ requireCatProfile: mocks.requireCatProfile }))
@@ -14,6 +15,7 @@ vi.mock('@/lib/data/daily-care-logs', () => ({ listDailyCareLogs: mocks.listDail
 vi.mock('@/lib/data/pet-caregivers', () => ({
   countPendingInvitationsForUser: mocks.countPendingInvitations
 }))
+vi.mock('@/lib/data/prescriptions', () => ({ listPrescriptions: mocks.listPrescriptions }))
 vi.mock('./dashboard-home-client', () => ({ DashboardHomeClient: () => null }))
 
 import DashboardHomePage from './page'
@@ -29,7 +31,7 @@ const catProfile = CatProfileSchema.parse({
 
 async function renderedProps() {
   const element = await DashboardHomePage()
-  if (!isValidElement<{ pendingInvitationCount: number }>(element)) {
+  if (!isValidElement<{ pendingInvitationCount: number; prescriptions: unknown[] }>(element)) {
     throw new Error('首頁應回傳 React element')
   }
   return element.props
@@ -40,6 +42,7 @@ beforeEach(() => {
   mocks.requireCatProfile.mockResolvedValue({ supabase: {}, catProfile, userId })
   mocks.listDailyCareLogs.mockResolvedValue([])
   mocks.countPendingInvitations.mockResolvedValue(0)
+  mocks.listPrescriptions.mockResolvedValue([])
 })
 
 describe('dashboard home page', () => {
@@ -61,5 +64,14 @@ describe('dashboard home page', () => {
   it('does not swallow failures of the care log query that the dashboard depends on', async () => {
     mocks.listDailyCareLogs.mockRejectedValue(new Error('offline'))
     await expect(DashboardHomePage()).rejects.toThrow('offline')
+  })
+
+  it('still renders the dashboard without the medication card when its query fails', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    mocks.listPrescriptions.mockRejectedValue(new Error('relation does not exist'))
+
+    expect((await renderedProps()).prescriptions).toEqual([])
+    expect(consoleError).toHaveBeenCalled()
+    consoleError.mockRestore()
   })
 })

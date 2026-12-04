@@ -140,7 +140,8 @@ describe('records summary', () => {
       '/records/urine-tests',
       '/records/weight',
       '/records/blood-tests',
-      '/records/new'
+      // 從紀錄摘要進新增血檢，返回與儲存後回到這裡（ADR-016）
+      '/records/new?from=records'
     ]) {
       expect(html).toContain(`href="${href}"`)
     }
