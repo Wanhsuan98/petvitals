@@ -6,6 +6,7 @@ const RECORDS_PAGES = [
   '/records',
   '/records/kidney',
   '/records/phosphorus',
+  '/records/analytes',
   '/records/weight',
   '/records/blood-pressure',
   '/records/urine-tests',

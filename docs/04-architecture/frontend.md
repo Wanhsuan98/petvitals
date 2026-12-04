@@ -24,6 +24,7 @@ app/
 │   │   ├── page.tsx                 # 摘要頁：每類資料一張卡片（ADR-012）
 │   │   ├── loading.tsx
 │   │   ├── kidney/ phosphorus/ weight/   # 詳細頁：時間篩選 + 趨勢圖 + 歷次數值
+│   │   ├── analytes/                # 其他血檢項目：選單切換項目的趨勢圖（ADR-017，`?item=`）
 │   │   ├── blood-pressure/ urine-tests/  # 詳細頁 + new/、[id]/edit/（刪除在編輯頁）
 │   │   ├── blood-tests/page.tsx     # 血檢報告清單（依年份分組）
 │   │   ├── [id]/page.tsx            # 血檢報告內頁（編輯、刪除）
@@ -51,7 +52,7 @@ app/
 
 > 紀錄頁時間篩選（[ADR-009](../05-decisions/ADR-009-records-period-filter-and-charts.md)）：篩選狀態放在各詳細頁的網址參數（例如 `/records/kidney?range=`），`records/records-period.tsx` 的 `useRecordsPeriod` 用 `useSearchParams` 讀取、`window.history.replaceState` 切換（Next.js 會同步到 `useSearchParams`，不觸發伺服器請求）；篩選與彙總在 client 端對已取得的資料計算，不另外發查詢。區間計算在 `lib/records-period.ts`。新增與編輯頁從 `?range=` 取回篩選，只接受合法值後再組回詳細頁網址。趨勢圖在 `records/trend-charts.tsx`，時間軸使用 `chartjs-adapter-date-fns` 與 `date-fns`（皆為 MIT 授權的開源套件，非中國來源）。切換篩選時保留網址上的其他參數（例如 `?from=`）。
 
-> 返回路徑（[ADR-016](../05-decisions/ADR-016-back-to-origin-navigation.md)）：有多個入口的頁面，入口連結帶 `?from=<來源>`，頁面用 `lib/navigation-origin.ts` 的 `parseOrigin`（只接受該頁的固定入口）與 `originBackHref` 算出返回與儲存後的網址；腎指標、血磷頁的「新增血檢」是 client 元件 `records/new-blood-test-link.tsx`，才能帶上目前的時間篩選。血檢報告內頁沿用 `records/report-origin.ts`（ADR-012）。
+> 返回路徑（[ADR-016](../05-decisions/ADR-016-back-to-origin-navigation.md)）：有多個入口的頁面，入口連結帶 `?from=<來源>`，頁面用 `lib/navigation-origin.ts` 的 `parseOrigin`（只接受該頁的固定入口）與 `originBackHref` 算出返回與儲存後的網址；腎指標、血磷、其他血檢項目頁的「新增血檢」是 client 元件 `records/new-blood-test-link.tsx`，才能帶上目前的時間篩選。血檢報告內頁沿用 `records/report-origin.ts`（ADR-012）。
 
 > `(dashboard)/` 下每個分頁路由都是各自獨立的 Server Component，每次切換分頁都會即時對 Supabase 發查詢；為了避免切換時畫面空白卡頓，每個分頁都補上對應內容形狀的 `loading.tsx` 骨架畫面（v1.2）。
 

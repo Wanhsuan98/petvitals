@@ -10,14 +10,19 @@ const ORIGIN_HREFS = {
   'blood-tests': '/records/blood-tests',
   kidney: '/records/kidney',
   phosphorus: '/records/phosphorus',
+  analytes: '/records/analytes',
   settings: '/settings',
   notifications: '/notifications'
 } as const
 
 export type NavigationOrigin = keyof typeof ORIGIN_HREFS
 
-// 這兩頁有時間篩選，回去時連篩選一起保留
-const ORIGINS_WITH_RANGE: ReadonlySet<NavigationOrigin> = new Set(['kidney', 'phosphorus'])
+// 這幾頁有時間篩選，回去時連篩選一起保留。其他血檢項目選的項目不保留，回去時選第一個有紀錄的項目
+const ORIGINS_WITH_RANGE: ReadonlySet<NavigationOrigin> = new Set([
+  'kidney',
+  'phosphorus',
+  'analytes'
+])
 
 export interface OriginContext {
   from: NavigationOrigin

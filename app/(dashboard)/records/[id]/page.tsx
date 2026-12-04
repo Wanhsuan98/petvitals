@@ -6,7 +6,13 @@ import { PageHeader } from '@/components/page-header'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
-import { findResult, formatResultValue, getResultValue } from '@/lib/blood-test-results'
+import {
+  findResult,
+  formatReferenceRange,
+  formatReportedRaw,
+  formatResultValue,
+  getResultValue
+} from '@/lib/blood-test-results'
 import {
   evaluatePhosphorusStatus,
   isPhosphorusOutOfTarget,
@@ -24,16 +30,11 @@ import { DeleteReportButton } from './delete-report-button'
 function describeResultDetails(test: BloodTest, analyte: BloodTestAnalyte): string {
   const result = findResult(test, analyte)
   if (!result) return ''
-  const spec = BLOOD_TEST_ANALYTE_SPECS[analyte]
-  const raw = [result.rawValueText, result.rawUnit].filter(Boolean).join(' ')
-  const isRawDifferent =
-    result.value !== undefined &&
-    raw !== '' &&
-    raw !== `${result.value} ${spec.unit}` &&
-    raw !== String(result.value)
+  const raw = formatReportedRaw(result, analyte)
+  const reference = formatReferenceRange(result)
   return [
-    isRawDifferent ? `報告上為 ${raw}` : undefined,
-    result.referenceRangeText ? `參考 ${result.referenceRangeText}` : undefined,
+    raw ? `報告上為 ${raw}` : undefined,
+    reference ? `參考 ${reference}` : undefined,
     result.instrument
   ]
     .filter(Boolean)
@@ -46,7 +47,11 @@ export default async function BloodTestReportPage({
   searchParams
 }: {
   params: Promise<{ id: string }>
-  searchParams: Promise<{ from?: string | string[]; range?: string | string[] }>
+  searchParams: Promise<{
+    from?: string | string[]
+    range?: string | string[]
+    item?: string | string[]
+  }>
 }) {
   const { id } = await params
   // 從腎指標或血磷詳細頁點進來時，返回與刪除後回到那一頁；否則回到血檢報告清單

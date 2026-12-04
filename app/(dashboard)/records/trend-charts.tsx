@@ -19,12 +19,14 @@ import { Line } from 'react-chartjs-2'
 import { getPhosphorusTarget, type WeightFluidTrendPoint } from '@/lib/clinical'
 import { getResultValue, toAnalyteSeries, type AnalytePoint } from '@/lib/blood-test-results'
 import { BLOOD_PRESSURE_SUBSTAGE_BANDS, PROTEINURIA_SUBSTAGE_BANDS } from '@/lib/iris-substage'
-import type {
-  BloodPressureReading,
-  BloodTest,
-  BloodTestAnalyte,
-  CatProfile,
-  UrineTest
+import type { OtherTrendAnalyte } from '@/lib/analyte-trends'
+import {
+  BLOOD_TEST_ANALYTE_SPECS,
+  type BloodPressureReading,
+  type BloodTest,
+  type BloodTestAnalyte,
+  type CatProfile,
+  type UrineTest
 } from '@/lib/schemas'
 
 import {
@@ -54,6 +56,8 @@ const COLORS = {
   // 血壓與 UPC 的線要和綠、黃、橘、紅的子分期色帶分得開，用深藍
   bloodPressure: '#2f6f8f',
   upc: '#2f6f8f',
+  // 其他血檢項目（ADR-017）：一次只畫一個項目，沒有色帶，沿用同一個深藍
+  otherAnalyte: '#2f6f8f',
   // 空心點的填色：卡片底色
   hollowPoint: '#fffcf7'
 }
@@ -557,6 +561,55 @@ export function KidneyMarkersLegend({ tests }: { tests: BloodTest[] }) {
         </div>
       </details>
     </div>
+  )
+}
+
+// 其他血檢項目的趨勢（ADR-017）：一次一個項目，用該項目自己的單位與刻度。
+// 不畫參考區間色帶：各檢驗室、儀器的參考區間不同，參考區間放在提示框（報告原文）。
+// 沿用腎指標與血磷圖的儀器形狀與換儀器垂直線（ADR-011 決策 6）
+export function AnalyteTrendChart({
+  tests,
+  analyte
+}: {
+  tests: BloodTest[]
+  analyte: OtherTrendAnalyte
+}) {
+  const spec = BLOOD_TEST_ANALYTE_SPECS[analyte]
+  const series = toAnalyteSeries(tests, analyte)
+  const instrumentStyles = buildInstrumentStyles([series])
+  const changeDates = findInstrumentChangeDates([series])
+
+  const data: TimeLineData = {
+    datasets: [
+      {
+        label: `${spec.label} (${spec.unit})`,
+        data: series,
+        yAxisID: 'y',
+        borderColor: COLORS.otherAnalyte,
+        backgroundColor: COLORS.otherAnalyte,
+        ...instrumentPointOptions(series, instrumentStyles, pointRadiusFor(series.length)),
+        tension: 0.2
+      }
+    ]
+  }
+
+  return (
+    <Line
+      // 換項目或換儀器的位置時重建圖表：plugins 只在建立時讀取一次
+      key={`${analyte}|${changeDates.join(',')}`}
+      aria-label={`${spec.label}趨勢圖，共 ${series.length} 次檢驗${instrumentStyles.hasMultiple ? '，不同儀器用不同形狀的點' : ''}，各次數值請見下方清單`}
+      data={data}
+      plugins={[instrumentChangePlugin(changeDates)]}
+      options={baseOptions({
+        // 不從 0 開始：鈉、氯這類數值落在 100 以上，從 0 畫會把變化壓平。上下各留一點空間
+        y: {
+          type: 'linear',
+          position: 'left',
+          grace: '10%',
+          title: { display: true, text: spec.unit }
+        }
+      })}
+    />
   )
 }
 
