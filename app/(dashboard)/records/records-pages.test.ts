@@ -12,13 +12,19 @@ import type {
 
 // 紀錄區各頁的伺服器渲染結果（ADR-012）。renderToStaticMarkup 相當於「還沒取得裝置時間」的首次渲染，
 // 所以也用來確認伺服器渲染時的日期與篩選
-const mocks = vi.hoisted(() => ({ range: null as string | null }))
+const mocks = vi.hoisted(() => ({ range: null as string | null, item: null as string | null }))
 
 vi.mock('next/navigation', () => ({
-  useSearchParams: () => new URLSearchParams(mocks.range === null ? '' : `range=${mocks.range}`),
+  useSearchParams: () => {
+    const params = new URLSearchParams()
+    if (mocks.range !== null) params.set('range', mocks.range)
+    if (mocks.item !== null) params.set('item', mocks.item)
+    return params
+  },
   useRouter: () => ({ push: vi.fn() })
 }))
 
+import { AnalytesClient } from './analytes/analytes-client'
 import { BloodPressureClient } from './blood-pressure/blood-pressure-client'
 import { BloodTestsClient, groupByYear } from './blood-tests/blood-tests-client'
 import { KidneyClient } from './kidney/kidney-client'
@@ -127,6 +133,7 @@ function countMatches(html: string, pattern: RegExp): number {
 
 beforeEach(() => {
   mocks.range = null
+  mocks.item = null
 })
 
 describe('records summary', () => {
@@ -392,5 +399,103 @@ describe('weight detail page', () => {
       createElement(WeightClient, { dailyCareLogs: [], serverToday: SERVER_TODAY })
     )
     expect(html).toContain('尚無照護紀錄')
+  })
+})
+
+describe('records summary other analytes card', () => {
+  it('previews the latest other analytes and links to the detail page', () => {
+    const html = renderSummary({
+      bloodTests: [
+        makeBloodTest(1, '2026-10-28', 2.0, [
+          { analyte: 'K', value: 4.1, source: 'MANUAL' },
+          { analyte: 'TCO2', value: 18, source: 'MANUAL' }
+        ])
+      ]
+    })
+    expect(html).toContain('href="/records/analytes"')
+    expect(html).toContain('K 4.1・TCO₂ 18')
+  })
+
+  it('shows what belongs there before anything is recorded', () => {
+    expect(renderSummary()).toContain('BUN、HCT、電解質等，尚未記錄')
+  })
+})
+
+describe('other analytes detail page', () => {
+  function render(tests: BloodTest[]) {
+    return renderToStaticMarkup(
+      createElement(AnalytesClient, { bloodTests: tests, serverToday: SERVER_TODAY })
+    )
+  }
+  const withOthers = [
+    makeBloodTest(1, '2026-10-28', 2.0, [
+      { analyte: 'CREA', value: 2.0, source: 'MANUAL' },
+      { analyte: 'K', value: 4.1, source: 'MANUAL', referenceRangeText: '3.5-5.8' },
+      { analyte: 'TCO2', value: 18, source: 'MANUAL' }
+    ]),
+    makeBloodTest(2, '2026-09-30', 2.0, [{ analyte: 'K', value: 3.8, source: 'MANUAL' }]),
+    // 超過 6 個月
+    makeBloodTest(3, '2026-01-10', 2.0, [{ analyte: 'K', value: 3.6, source: 'MANUAL' }])
+  ]
+
+  it('explains when nothing besides kidney markers was recorded', () => {
+    const html = render([
+      makeBloodTest(1, '2026-10-28', 2.0, [{ analyte: 'CREA', value: 2.0, source: 'MANUAL' }])
+    ])
+    expect(html).toContain('尚無 BUN、HCT、電解質等其他血檢項目的紀錄')
+    expect(html).not.toContain('<canvas')
+  })
+
+  it('selects the first recorded analyte and links values back with the selection', () => {
+    const html = render(withOthers)
+    expect(html).toContain('K 鉀')
+    expect(html).toContain('aria-label="K 鉀趨勢圖，共 2 次檢驗')
+    expect(html).toContain('報告上的參考區間：3.5-5.8')
+    expect(
+      countMatches(html, /href="\/records\/[0-9a-f-]{36}\?from=analytes&amp;range=6m&amp;item=K"/g)
+    ).toBe(2)
+  })
+
+  it('follows the selected analyte in the URL and ignores unrecorded ones', () => {
+    mocks.item = 'TCO2'
+    expect(render(withOthers)).toContain('aria-label="TCO₂ 總二氧化碳趨勢圖，共 1 次檢驗')
+    mocks.item = 'HCT'
+    expect(render(withOthers)).toContain('aria-label="K 鉀趨勢圖')
+  })
+
+  it('offers to show all when the selected analyte has no values in the period', () => {
+    mocks.item = 'K'
+    const html = render([withOthers[2]])
+    expect(html).toContain('這段期間沒有「K 鉀」的紀錄')
+    expect(html).toContain('查看全部紀錄')
+  })
+
+  it('keeps converted values and report units apart', () => {
+    mocks.item = 'TCA'
+    const html = render([
+      makeBloodTest(1, '2026-10-20', 2.0, [
+        { analyte: 'TCA', rawValueText: '>16', source: 'MANUAL' }
+      ]),
+      makeBloodTest(2, '2025-01-10', 2.0, [
+        {
+          analyte: 'TCA',
+          value: 10,
+          rawValueText: '2.5',
+          rawUnit: 'mmol/L',
+          referenceRangeText: '2.0-2.6',
+          source: 'MANUAL'
+        }
+      ])
+    ])
+    // 參考區間跟著報告上的單位，並註明換算前的寫法
+    expect(html).toContain('報告上的參考區間：2.0-2.6 mmol/L')
+    expect(html).toContain('報告上為 2.5 mmol/L（已換算）')
+    // 只有原始寫法的結果不接標準單位
+    expect(html).toMatch(/&gt;16<\/span> ?<\/p>/)
+    expect(html).not.toContain('&gt;16</span> mg/dL')
+    // 這段期間有驗但沒有數值：不說「沒有紀錄」，清單照樣列出
+    expect(html).toContain('這段期間的結果只有報告上的寫法')
+    expect(html).not.toContain('這段期間沒有「Ca 總鈣」的紀錄')
+    expect(html).toContain('2026-10-20')
   })
 })

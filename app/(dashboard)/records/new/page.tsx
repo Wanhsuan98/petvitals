@@ -20,7 +20,14 @@ export default async function NewBloodTestPage({
   searchParams: Promise<OriginParams>
 }) {
   const returnHref = originBackHref(
-    parseOrigin(await searchParams, ['home', 'records', 'blood-tests', 'kidney', 'phosphorus']),
+    parseOrigin(await searchParams, [
+      'home',
+      'records',
+      'blood-tests',
+      'kidney',
+      'phosphorus',
+      'analytes'
+    ]),
     BLOOD_TESTS_HREF
   )
   const { supabase, catProfile } = await requireCatProfile()

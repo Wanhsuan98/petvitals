@@ -13,7 +13,11 @@ export default async function EditBloodTestPage({
   searchParams
 }: {
   params: Promise<{ id: string }>
-  searchParams: Promise<{ from?: string | string[]; range?: string | string[] }>
+  searchParams: Promise<{
+    from?: string | string[]
+    range?: string | string[]
+    item?: string | string[]
+  }>
 }) {
   const { id } = await params
   // 返回與儲存後都回到這份報告的內頁，並保留報告內頁原本的返回位置（ADR-012）

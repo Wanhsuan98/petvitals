@@ -25,6 +25,7 @@ import type {
   UrineTest
 } from '@/lib/schemas'
 import { summarizeBloodPressureSubstage, summarizeProteinuriaSubstage } from '@/lib/iris-substage'
+import { OTHER_ANALYTE_PREVIEW_LIMIT, summarizeOtherAnalytes } from '@/lib/analyte-trends'
 import { formatUrineResults } from '@/lib/urine-test'
 import { useLocalTime } from '@/lib/use-local-time'
 import { toLocalDateString } from '@/lib/utils'
@@ -136,6 +137,7 @@ export function RecordsSummary({
     }))
   )
   const proteinuriaSubstage = summarizeProteinuriaSubstage(urineTests)
+  const otherAnalytes = summarizeOtherAnalytes(bloodTests)
 
   const dailyPoints = useMemo(() => groupDailyCareLogsByDate(dailyCareLogs), [dailyCareLogs])
   const latestWeightPoint = [...dailyPoints].reverse().find((point) => point.weightKg !== undefined)
@@ -313,6 +315,21 @@ export function RecordsSummary({
             )}
           </SummaryCard>
         </div>
+
+        <SummaryCard
+          href="/records/analytes"
+          title="其他血檢項目"
+          date={otherAnalytes ? formatShortDate(otherAnalytes.testDate, today) : undefined}
+        >
+          {otherAnalytes ? (
+            <p className="text-sm text-muted-foreground">
+              {otherAnalytes.preview}
+              {otherAnalytes.count > OTHER_ANALYTE_PREVIEW_LIMIT && ` 等 ${otherAnalytes.count} 項`}
+            </p>
+          ) : (
+            <EmptyValue text="BUN、HCT、電解質等，尚未記錄" />
+          )}
+        </SummaryCard>
       </section>
 
       <section className="space-y-2.5">
