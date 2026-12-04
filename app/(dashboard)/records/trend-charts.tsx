@@ -130,8 +130,27 @@ function instrumentChangePlugin(dates: readonly string[]): Plugin<'line'> {
   }
 }
 
-function baseOptions(scales: NonNullable<ChartOptions<'line'>['scales']>): ChartOptions<'line'> {
+// 回診報告用的圖（ADR-014）：不播動畫，列印時不會印到畫到一半的線；比例較扁，A4 一頁放得下；
+// 至少用 2 倍解析度繪製，列印時縮放到欄寬仍然清楚（Chart.js 4 不會在列印前自動重繪）；
+// 螢幕倍率更高（例如 3 倍的手機）時照螢幕倍率，畫面不會比紀錄頁的圖模糊
+const MIN_REPORT_PIXEL_RATIO = 2
+
+function reportChartOptions(): ChartOptions<'line'> {
+  // 圖表只在瀏覽器繪製；伺服器渲染時沒有 window，倍率不影響輸出的 HTML
+  const screenRatio = typeof window === 'undefined' ? 1 : window.devicePixelRatio
   return {
+    animation: false,
+    aspectRatio: 2.6,
+    devicePixelRatio: Math.max(screenRatio, MIN_REPORT_PIXEL_RATIO)
+  }
+}
+
+function baseOptions(
+  scales: NonNullable<ChartOptions<'line'>['scales']>,
+  isForReport = false
+): ChartOptions<'line'> {
+  return {
+    ...(isForReport ? reportChartOptions() : {}),
     responsive: true,
     // 點在任何位置都顯示同一日期的所有數值，資料點沒有圓點時也能查看
     interaction: { mode: 'index', intersect: false },
@@ -309,7 +328,13 @@ export function WeightFluidChart({
 }
 
 // 每個項目只畫有數值的檢驗：未測的不畫成 0，線也直接連到下一個有驗的點（ADR-011）
-export function KidneyMarkersChart({ tests }: { tests: BloodTest[] }) {
+export function KidneyMarkersChart({
+  tests,
+  isForReport = false
+}: {
+  tests: BloodTest[]
+  isForReport?: boolean
+}) {
   const creatinineSeries = toAnalyteSeries(tests, 'CREA')
   const sdmaSeries = toAnalyteSeries(tests, 'SDMA')
   const hasSdma = sdmaSeries.length > 0
@@ -360,37 +385,42 @@ export function KidneyMarkersChart({ tests }: { tests: BloodTest[] }) {
       aria-label={`${chartName}趨勢圖，背景色帶為肌酸酐的 IRIS 分期區間${instrumentStyles.hasMultiple ? '，不同儀器用不同形狀的點' : ''}，各次數值請見下方清單`}
       data={data}
       plugins={[creatinineBandsPlugin, instrumentChangePlugin(changeDates)]}
-      options={baseOptions({
-        // 至少顯示到第 3 期的範圍，讓使用者看得出目前離下一期多遠
-        y: {
-          type: 'linear',
-          position: 'left',
-          min: 0,
-          suggestedMax: Math.max(3.5, maxCreatinine + 0.5),
-          title: { display: true, text: '肌酸酐 (mg/dL)' }
-        },
-        ...(hasSdma
-          ? {
-              y1: {
-                type: 'linear' as const,
-                position: 'right' as const,
-                min: 0,
-                title: { display: true, text: 'SDMA (µg/dL)' },
-                grid: { drawOnChartArea: false }
+      options={baseOptions(
+        {
+          // 至少顯示到第 3 期的範圍，讓使用者看得出目前離下一期多遠
+          y: {
+            type: 'linear',
+            position: 'left',
+            min: 0,
+            suggestedMax: Math.max(3.5, maxCreatinine + 0.5),
+            title: { display: true, text: '肌酸酐 (mg/dL)' }
+          },
+          ...(hasSdma
+            ? {
+                y1: {
+                  type: 'linear' as const,
+                  position: 'right' as const,
+                  min: 0,
+                  title: { display: true, text: 'SDMA (µg/dL)' },
+                  grid: { drawOnChartArea: false }
+                }
               }
-            }
-          : {})
-      })}
+            : {})
+        },
+        isForReport
+      )}
     />
   )
 }
 
 export function PhosphorusChart({
   tests,
-  irisStage
+  irisStage,
+  isForReport = false
 }: {
   tests: BloodTest[]
   irisStage: CatProfile['irisStage']
+  isForReport?: boolean
 }) {
   const target = getPhosphorusTarget(irisStage)
   const phosphorusSeries = toAnalyteSeries(tests, 'PHOS')
@@ -423,16 +453,19 @@ export function PhosphorusChart({
       aria-label={`血磷趨勢圖，虛線為目前分期的腎病控制目標 ${target.min}–${target.max} mg/dL${instrumentStyles.hasMultiple ? '，不同儀器用不同形狀的點' : ''}，各次數值請見下方清單`}
       data={data}
       plugins={[phosphorusLimitPlugin(target), instrumentChangePlugin(changeDates)]}
-      options={baseOptions({
-        // 上下限虛線一定要在圖內（min 0 已涵蓋下限）
-        y: {
-          type: 'linear',
-          position: 'left',
-          min: 0,
-          suggestedMax: Math.max(target.max, maxPhosphorus) + 1,
-          title: { display: true, text: '血磷 (mg/dL)' }
-        }
-      })}
+      options={baseOptions(
+        {
+          // 上下限虛線一定要在圖內（min 0 已涵蓋下限）
+          y: {
+            type: 'linear',
+            position: 'left',
+            min: 0,
+            suggestedMax: Math.max(target.max, maxPhosphorus) + 1,
+            title: { display: true, text: '血磷 (mg/dL)' }
+          }
+        },
+        isForReport
+      )}
     />
   )
 }

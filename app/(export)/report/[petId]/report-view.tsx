@@ -1,7 +1,7 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { useMemo, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -21,8 +21,26 @@ import {
   type CatProfile,
   type DailyCareLog
 } from '@/lib/schemas'
+import { summarizeBloodPressureSubstage, summarizeProteinuriaSubstage } from '@/lib/iris-substage'
+import { getPeriodStartDate, isOnOrAfter } from '@/lib/records-period'
+import {
+  REPORT_PERIOD_LABELS,
+  REPORT_PERIODS,
+  selectReportTableRows,
+  type ReportPeriod
+} from '@/lib/report-period'
+import type { BloodPressureReading, UrineTest } from '@/lib/schemas'
 import { useLocalTime } from '@/lib/use-local-time'
 import { toLocalDateString } from '@/lib/utils'
+import { formatStageNumber } from '@/app/(dashboard)/records/blood-test-summary'
+import { localDateOf } from '@/app/(dashboard)/records/records-period'
+import { SubstagePill } from '@/app/(dashboard)/records/substage-panels'
+import {
+  KidneyMarkersChart,
+  KidneyMarkersLegend,
+  PhosphorusChart,
+  PhosphorusLimitLegend
+} from '@/app/(dashboard)/records/trend-charts'
 
 const RECENT_CARE_WINDOW_DAYS = 14
 
@@ -38,9 +56,19 @@ function average(values: number[]): number {
   return Math.round(values.reduce((sum, value) => sum + value, 0) / values.length)
 }
 
+function formatSubstageCount(count: number, lastIntervalDays: number | null): string {
+  return lastIntervalDays === null
+    ? `共 ${count} 次`
+    : `共 ${count} 次・最近兩次相隔 ${lastIntervalDays} 天`
+}
+
+function EmptyChartNote({ children }: { children: ReactNode }) {
+  return <p className="text-sm text-muted-foreground">{children}</p>
+}
+
 function SummaryCard({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="space-y-1 rounded-lg border p-3">
+    <section className="space-y-1 rounded-lg border p-3 print:p-2">
       <h3 className="text-sm font-medium text-muted-foreground">{title}</h3>
       {children}
     </section>
@@ -78,11 +106,20 @@ function formatOtherResults(test: BloodTest): string {
 export function ReportView({
   catProfile,
   dailyCareLogs,
-  bloodTests
+  bloodTests,
+  bloodPressureReadings,
+  urineTests,
+  serverToday,
+  initialPeriod
 }: {
   catProfile: CatProfile
   dailyCareLogs: DailyCareLog[]
   bloodTests: BloodTest[]
+  bloodPressureReadings: BloodPressureReading[]
+  urineTests: UrineTest[]
+  // 伺服器端的台北日期：取得裝置本地日期前，用來計算資料範圍，避免先畫出全部再縮回去
+  serverToday: string
+  initialPeriod: ReportPeriod
 }) {
   const router = useRouter()
   const sortedBloodTests = useMemo(
@@ -92,7 +129,39 @@ export function ReportView({
 
   // 本地日期只在瀏覽器取得（SSR 時為空字串），避免伺服器的 UTC 時鐘算出差一天的窗口與產出日期
   const localTime = useLocalTime()
-  const todayDate = localTime === null ? '' : toLocalDateString(new Date(localTime))
+  const isLocalReady = localTime !== null
+  const todayDate = isLocalReady ? toLocalDateString(new Date(localTime)) : ''
+
+  // 資料範圍只影響血檢趨勢圖與表格；最新數值、近 14 天摘要與子分期參考不受影響（ADR-014）。
+  // 狀態放在網址 ?range=，只改網址、不重新向伺服器取資料
+  const [period, setPeriod] = useState<ReportPeriod>(initialPeriod)
+  function changePeriod(nextPeriod: ReportPeriod) {
+    setPeriod(nextPeriod)
+    window.history.replaceState(null, '', `?range=${nextPeriod}`)
+  }
+  const rangeEndDate = todayDate || serverToday
+  const periodStart = getPeriodStartDate(period, rangeEndDate)
+  const periodBloodTests = sortedBloodTests.filter((test) =>
+    isOnOrAfter(test.testDate, periodStart)
+  )
+  const { rows: tableTests, omittedCount } = selectReportTableRows(periodBloodTests, period)
+  const rangeStartDate = periodStart ?? sortedBloodTests[0]?.testDate
+  // 可以只存部分結果（ADR-011）：範圍內的血檢可能都沒驗某些項目，這時不畫只有色帶的空圖
+  const hasPeriodKidneyMarkers = periodBloodTests.some(
+    (test) =>
+      getResultValue(test, 'CREA') !== undefined || getResultValue(test, 'SDMA') !== undefined
+  )
+  const hasPeriodPhosphorus = periodBloodTests.some(
+    (test) => getResultValue(test, 'PHOS') !== undefined
+  )
+
+  const bloodPressureSubstage = summarizeBloodPressureSubstage(
+    bloodPressureReadings.map((reading) => ({
+      ...reading,
+      date: localDateOf(reading.measuredAt, isLocalReady)
+    }))
+  )
+  const proteinuriaSubstage = summarizeProteinuriaSubstage(urineTests)
 
   const weightAlert = useMemo(
     () => checkWeightLossAlert(dailyCareLogs, todayDate),
@@ -154,8 +223,26 @@ export function ReportView({
         <Button onClick={() => window.print()}>列印 / 匯出 PDF</Button>
       </div>
 
-      <div className="space-y-4 rounded-lg border p-4 sm:p-6 print:rounded-none print:border-none print:p-0">
-        <header className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 border-b pb-3">
+      {/* 選擇按鈕不印出來，報告上印的是「血檢資料範圍」 */}
+      <div className="flex flex-wrap items-center gap-2 print:hidden">
+        <span className="text-sm text-muted-foreground">血檢資料範圍</span>
+        <div role="group" aria-label="血檢資料範圍" className="flex flex-wrap gap-2">
+          {REPORT_PERIODS.map((option) => (
+            <Button
+              key={option}
+              size="sm"
+              variant={option === period ? 'default' : 'outline'}
+              aria-pressed={option === period}
+              onClick={() => changePeriod(option)}
+            >
+              {REPORT_PERIOD_LABELS[option]}
+            </Button>
+          ))}
+        </div>
+      </div>
+
+      <div className="space-y-4 rounded-lg border p-4 sm:p-6 print:space-y-2 print:rounded-none print:border-none print:p-0">
+        <header className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 border-b pb-3 print:pb-2">
           <div>
             <h2 className="text-xl font-semibold">{catProfile.name} — 回診摘要報告</h2>
             <p className="text-sm text-muted-foreground">
@@ -163,7 +250,14 @@ export function ReportView({
               kg
             </p>
           </div>
-          <p className="text-xs text-muted-foreground">產出日期：{todayDate || '—'}</p>
+          <div className="text-xs text-muted-foreground sm:text-right">
+            <p>產出日期：{todayDate || '—'}</p>
+            {rangeStartDate && (
+              <p>
+                血檢資料範圍：{rangeStartDate} ～ {rangeEndDate}（{REPORT_PERIOD_LABELS[period]}）
+              </p>
+            )}
+          </div>
         </header>
 
         {weightAlert.isAlert && (
@@ -175,9 +269,9 @@ export function ReportView({
           </div>
         )}
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 print:grid-cols-5">
           <SummaryCard title="最新體重">
-            <p className="text-lg font-semibold">
+            <p className="text-lg font-semibold print:text-base">
               {recentSummary === null
                 ? '載入中…'
                 : typeof recentSummary.latestWeightKg === 'number'
@@ -207,7 +301,9 @@ export function ReportView({
           <SummaryCard title="最新血磷狀態">
             {latestPhosphorus && latestPhosphorusStatus ? (
               <>
-                <p className="text-lg font-semibold">{latestPhosphorus.value} mg/dL</p>
+                <p className="text-lg font-semibold print:text-base">
+                  {latestPhosphorus.value} mg/dL
+                </p>
                 <p
                   className={
                     isPhosphorusOutOfTarget(latestPhosphorusStatus.status)
@@ -228,17 +324,126 @@ export function ReportView({
               </p>
             )}
           </SummaryCard>
+
+          {/* 子分期參考只看醫院量的血壓、有驗 UPC 的尿檢，不受資料範圍影響（ADR-011 第 3c 步） */}
+          <SummaryCard title="血壓（醫院量，收縮壓）">
+            {bloodPressureSubstage.latest ? (
+              <>
+                <p className="text-lg font-semibold print:text-base">
+                  {bloodPressureSubstage.latest.systolicMmHg} mmHg
+                </p>
+                <p className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+                  <SubstagePill band={bloodPressureSubstage.latest.band} />（
+                  {bloodPressureSubstage.latest.date}）
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {formatSubstageCount(
+                    bloodPressureSubstage.clinicCount,
+                    bloodPressureSubstage.lastIntervalDays
+                  )}
+                  {bloodPressureSubstage.latest.isTreating ? '・治療中' : ''}
+                  {bloodPressureSubstage.homeCount > 0
+                    ? `・另有在家量 ${bloodPressureSubstage.homeCount} 次未列入`
+                    : ''}
+                </p>
+              </>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                {bloodPressureSubstage.homeCount > 0 ? '尚無醫院量的紀錄' : '尚無血壓紀錄'}
+              </p>
+            )}
+          </SummaryCard>
+
+          <SummaryCard title="尿蛋白（UPC）">
+            {proteinuriaSubstage.latest ? (
+              <>
+                <p className="text-lg font-semibold print:text-base">
+                  {proteinuriaSubstage.latest.upc}
+                </p>
+                <p className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+                  <SubstagePill band={proteinuriaSubstage.latest.band} />（
+                  {proteinuriaSubstage.latest.date}）
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {formatSubstageCount(
+                    proteinuriaSubstage.count,
+                    proteinuriaSubstage.lastIntervalDays
+                  )}
+                  {proteinuriaSubstage.latest.isTreating ? '・治療中' : ''}
+                </p>
+                {proteinuriaSubstage.latest.inflammationSigns === 'PRESENT' && (
+                  <p className="text-xs text-destructive">該次尿檢有發炎或出血跡象</p>
+                )}
+              </>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                {urineTests.length > 0 ? '尚無 UPC 紀錄' : '尚無尿檢紀錄'}
+              </p>
+            )}
+          </SummaryCard>
         </div>
+        {(bloodPressureSubstage.latest || proteinuriaSubstage.latest) && (
+          <p className="text-xs text-muted-foreground">
+            血壓與 UPC 標籤為最近一次落在的 IRIS
+            子分期區間，僅供參考；子分期需由獸醫師依多次量測判斷。
+          </p>
+        )}
 
         <section className="space-y-2">
           <h3 className="text-sm font-medium text-muted-foreground">血檢趨勢</h3>
           {sortedBloodTests.length === 0 ? (
             <p className="text-sm text-muted-foreground">尚無血檢紀錄。</p>
+          ) : periodBloodTests.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              {REPORT_PERIOD_LABELS[period]}沒有血檢紀錄，可以改選較長的資料範圍。
+            </p>
           ) : (
             <>
+              {/* 趨勢圖負責呈現走向，表格只列最近幾份實際數值（ADR-014）。列印時兩張圖並排，整區不拆頁；
+                  canvas 依欄寬等比例縮放，因為 Chart.js 不會在列印前重繪 */}
+              <div className="grid grid-cols-1 gap-3 break-inside-avoid sm:grid-cols-2 print:grid-cols-2 [&_canvas]:print:!h-auto [&_canvas]:print:!w-full">
+                <figure className="space-y-2 rounded-lg border p-3 print:space-y-1 print:p-2">
+                  <figcaption className="text-xs font-medium text-muted-foreground">
+                    肌酸酐與 SDMA
+                  </figcaption>
+                  {hasPeriodKidneyMarkers ? (
+                    <>
+                      <KidneyMarkersChart tests={periodBloodTests} isForReport />
+                      <div className="[&_details]:print:hidden">
+                        <KidneyMarkersLegend tests={periodBloodTests} />
+                      </div>
+                    </>
+                  ) : (
+                    <EmptyChartNote>此範圍的血檢沒有肌酸酐或 SDMA 紀錄。</EmptyChartNote>
+                  )}
+                </figure>
+                <figure className="space-y-2 rounded-lg border p-3 print:space-y-1 print:p-2">
+                  <figcaption className="text-xs font-medium text-muted-foreground">
+                    血磷
+                  </figcaption>
+                  {hasPeriodPhosphorus ? (
+                    <>
+                      <PhosphorusChart
+                        tests={periodBloodTests}
+                        irisStage={catProfile.irisStage}
+                        isForReport
+                      />
+                      <div className="[&_details]:print:hidden">
+                        <PhosphorusLimitLegend
+                          irisStage={catProfile.irisStage}
+                          stageLabel={formatStageNumber(catProfile.irisStage)}
+                        />
+                      </div>
+                    </>
+                  ) : (
+                    <EmptyChartNote>此範圍的血檢沒有血磷紀錄。</EmptyChartNote>
+                  )}
+                </figure>
+              </div>
+
               {/* 手機寬度放不下 8 欄：每份報告一張卡片。平板以上與列印（A4）維持表格，方便獸醫逐列比較 */}
               <ul className="space-y-2 sm:hidden print:hidden">
-                {sortedBloodTests.map((test) => {
+                {tableTests.map((test) => {
                   const others = formatOtherResults(test)
                   return (
                     <li key={test.id} className="rounded-lg border p-3">
@@ -276,57 +481,75 @@ export function ReportView({
                 })}
               </ul>
 
-              <div className="hidden overflow-x-auto sm:block print:block">
-                <table className="w-full border-collapse text-left text-sm">
+              {/* 列印時表格整塊不拆開：第一頁放不下就整塊移到下一頁，不會只印出表頭或半張表。
+                  選「全部」而超過一頁時仍會跨頁，瀏覽器會在每頁重印表頭 */}
+              <div className="hidden overflow-x-auto sm:block print:block print:break-inside-avoid print:overflow-visible">
+                <table className="w-full border-collapse text-left text-sm print:text-xs">
                   <thead>
                     <tr className="border-b">
-                      <th scope="col" className="py-1.5 pr-3 font-medium whitespace-nowrap">
+                      <th
+                        scope="col"
+                        className="py-1.5 pr-3 print:py-0.5 font-medium whitespace-nowrap"
+                      >
                         日期
                       </th>
-                      <th scope="col" className="py-1.5 pr-3 font-medium whitespace-nowrap">
+                      <th
+                        scope="col"
+                        className="py-1.5 pr-3 print:py-0.5 font-medium whitespace-nowrap"
+                      >
                         醫院
                       </th>
                       {REPORT_TABLE_ANALYTES.map((analyte) => (
                         <th
                           key={analyte}
                           scope="col"
-                          className="py-1.5 pr-3 font-medium whitespace-nowrap"
+                          className="py-1.5 pr-3 print:py-0.5 font-medium whitespace-nowrap"
                         >
                           {REPORT_COLUMN_LABELS[analyte]}
                         </th>
                       ))}
-                      <th scope="col" className="py-1.5 pr-3 font-medium whitespace-nowrap">
+                      <th
+                        scope="col"
+                        className="py-1.5 pr-3 print:py-0.5 font-medium whitespace-nowrap"
+                      >
                         其他項目
                       </th>
                     </tr>
                   </thead>
                   <tbody>
-                    {sortedBloodTests.map((test) => (
-                      <tr key={test.id} className="border-b last:border-0">
-                        <td className="py-1.5 pr-3 whitespace-nowrap">{test.testDate}</td>
+                    {tableTests.map((test) => (
+                      <tr key={test.id} className="break-inside-avoid border-b last:border-0">
+                        <td className="py-1.5 pr-3 print:py-0.5 whitespace-nowrap">
+                          {test.testDate}
+                        </td>
                         {/* 醫院名稱可以換行，但至少保留幾個字寬，不會被擠成一字一行 */}
-                        <td className="min-w-[7em] py-1.5 pr-3 text-muted-foreground">
+                        <td className="min-w-[7em] py-1.5 pr-3 print:py-0.5 text-muted-foreground">
                           {test.hospitalName ?? '—'}
                         </td>
                         {REPORT_TABLE_ANALYTES.map((analyte) => (
                           <td
                             key={analyte}
-                            className={`py-1.5 pr-3 whitespace-nowrap ${analyte === 'PHOS' && isPhosphorusFlagged(test) ? 'font-medium text-destructive' : ''}`}
+                            className={`py-1.5 pr-3 print:py-0.5 whitespace-nowrap ${analyte === 'PHOS' && isPhosphorusFlagged(test) ? 'font-medium text-destructive' : ''}`}
                           >
                             {formatResultValue(test, analyte)}
                           </td>
                         ))}
-                        <td className="py-1.5 pr-3">{formatOtherResults(test)}</td>
+                        <td className="py-1.5 pr-3 print:py-0.5">{formatOtherResults(test)}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
+              {omittedCount > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  {`表格只列最近 ${tableTests.length} 份；較早的 ${omittedCount} 份未列出（已畫在趨勢圖中），完整紀錄請見 App。`}
+                </p>
+              )}
             </>
           )}
         </section>
 
-        <footer className="border-t pt-3 text-xs text-muted-foreground">
+        <footer className="border-t pt-3 text-xs text-muted-foreground print:pt-1.5 print:text-[10px] print:leading-snug">
           本系統（PetVitals）僅作為飼主居家健康數據記錄、歷史趨勢可視化與日常照護之輔助工具，不具備獸醫臨床診斷功能，
           亦不構成任何醫療處方與治療建議。系統提供之 IRIS
           分期標準與警戒提示僅供參考，毛孩之確切病情、輸液劑量與處方用藥，
