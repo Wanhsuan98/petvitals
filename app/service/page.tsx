@@ -1,17 +1,25 @@
 import Link from 'next/link'
 import type { Metadata } from 'next'
 
+import { originBackHref, parseOrigin, type OriginParams } from '@/lib/navigation-origin'
+
 export const metadata: Metadata = {
   title: 'PetVitals 服務說明',
   description: '慢性腎病貓咪居家照護紀錄與回診報告工具——服務說明、價格方案與相關政策'
 }
 
-export default function ServicePage() {
+export default async function ServicePage({
+  searchParams
+}: {
+  searchParams: Promise<OriginParams>
+}) {
+  // 從設定頁或紀錄摘要的免責聲明連結進來時回到原本那一頁（ADR-016）；登入頁或直接開網址時回首頁
+  const backHref = originBackHref(parseOrigin(await searchParams, ['settings', 'records']), '/')
   return (
     <div className="mx-auto max-w-2xl space-y-10 p-6 pb-16">
       {/* PWA 以 standalone 開啟時沒有瀏覽器返回鍵，從 App 內連過來的使用者需要回去的路 */}
       <Link
-        href="/"
+        href={backHref}
         className="inline-block pt-4 text-sm font-medium text-primary underline-offset-4 hover:underline"
       >
         ← 返回 PetVitals

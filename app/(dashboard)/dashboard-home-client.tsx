@@ -16,10 +16,12 @@ import Link from 'next/link'
 import { Sparkline } from '@/components/sparkline'
 import { Progress, ProgressLabel, ProgressValue } from '@/components/ui/progress'
 import { calculateDailyProgress, checkWeightLossAlert, getDailyCareStatus } from '@/lib/clinical'
-import type { CatProfile, DailyCareLog } from '@/lib/schemas'
+import { groupPrescriptions } from '@/lib/prescriptions'
+import type { CatProfile, DailyCareLog, Prescription } from '@/lib/schemas'
 import { useLocalTime } from '@/lib/use-local-time'
 import { cn, formatDateWithWeekday, toLocalDateString } from '@/lib/utils'
 
+import { CurrentPrescriptionsCard } from './current-prescriptions-card'
 import { formatWeightChange, summarizeRecentWeight, WEIGHT_TREND_WINDOW_DAYS } from './home-summary'
 import { QuickActionCard } from './quick-action-card'
 import { formatShortDate } from './records/records-summary'
@@ -47,18 +49,20 @@ function formatLogTime(recordedAt: string): string {
   })
 }
 
-// 首頁：最上面回答「今天做完了沒」，再放體重與低頻捷徑。
-// 第 4 階段的 AI 照護摘要預定放在體重警報與體重卡片之間
+// 首頁：最上面回答「今天做完了沒」，再放目前用藥（ADR-015）、體重與低頻捷徑。
+// 第 4 階段的 AI 照護摘要預定放在目前用藥與體重卡片之間
 export function DashboardHomeClient({
   catProfile,
   dailyCareLogs,
   pendingInvitationCount,
+  prescriptions,
   serverToday
 }: {
   catProfile: CatProfile
   dailyCareLogs: DailyCareLog[]
   pendingInvitationCount: number
-  // 伺服器端的台北日期，只用在還沒取得本地日期時的日期顯示
+  prescriptions: Prescription[]
+  // 伺服器端的台北日期，只用在還沒取得本地日期時的日期顯示與用藥狀態判斷
   serverToday: string
 }) {
   const localTime = useLocalTime()
@@ -88,6 +92,8 @@ export function DashboardHomeClient({
   const fluidTargetMl = catProfile.subQFluidPrescribedMl * catProfile.subQFluidFrequencyPerDay
   const lastLog = todayLogs.at(-1)
   const displayToday = todayDate || serverToday
+  // 只列使用中的項目；尚未開始的不放首頁，避免和現在給的藥混在一起
+  const activePrescriptions = groupPrescriptions(prescriptions, displayToday).active
 
   return (
     <div className="space-y-4">
@@ -201,8 +207,10 @@ export function DashboardHomeClient({
         </div>
       )}
 
+      <CurrentPrescriptionsCard activePrescriptions={activePrescriptions} />
+
       <Link
-        href="/records/weight"
+        href="/records/weight?from=home"
         className="flex min-h-14 items-center gap-3 rounded-[18px] bg-card p-4 shadow-(--card-shadow) transition-colors hover:bg-secondary/50"
       >
         <div className="min-w-0 flex-1 space-y-0.5">
@@ -232,7 +240,7 @@ export function DashboardHomeClient({
 
       <div className="grid grid-cols-2 gap-2.5">
         <QuickActionCard
-          href="/records/new"
+          href="/records/new?from=home"
           icon={FlaskConical}
           tint="terracotta"
           title="新增血檢"

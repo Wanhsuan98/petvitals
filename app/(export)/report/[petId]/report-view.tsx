@@ -29,7 +29,12 @@ import {
   selectReportTableRows,
   type ReportPeriod
 } from '@/lib/report-period'
-import type { BloodPressureReading, UrineTest } from '@/lib/schemas'
+import {
+  formatPrescriptionPeriod,
+  groupPrescriptions,
+  PRESCRIPTION_KIND_LABELS
+} from '@/lib/prescriptions'
+import type { BloodPressureReading, Prescription, UrineTest } from '@/lib/schemas'
 import { useLocalTime } from '@/lib/use-local-time'
 import { toLocalDateString } from '@/lib/utils'
 import { formatStageNumber } from '@/app/(dashboard)/records/blood-test-summary'
@@ -109,6 +114,7 @@ export function ReportView({
   bloodTests,
   bloodPressureReadings,
   urineTests,
+  prescriptions,
   serverToday,
   initialPeriod
 }: {
@@ -117,6 +123,8 @@ export function ReportView({
   bloodTests: BloodTest[]
   bloodPressureReadings: BloodPressureReading[]
   urineTests: UrineTest[]
+  // null：用藥清單讀取失敗
+  prescriptions: Prescription[] | null
   // 伺服器端的台北日期：取得裝置本地日期前，用來計算資料範圍，避免先畫出全部再縮回去
   serverToday: string
   initialPeriod: ReportPeriod
@@ -162,6 +170,9 @@ export function ReportView({
     }))
   )
   const proteinuriaSubstage = summarizeProteinuriaSubstage(urineTests)
+  // 報告只列使用中的項目（ADR-015）；尚未開始與已停用的看設定頁的清單
+  const activePrescriptions =
+    prescriptions === null ? null : groupPrescriptions(prescriptions, rangeEndDate).active
 
   const weightAlert = useMemo(
     () => checkWeightLossAlert(dailyCareLogs, todayDate),
@@ -388,6 +399,40 @@ export function ReportView({
             子分期區間，僅供參考；子分期需由獸醫師依多次量測判斷。
           </p>
         )}
+
+        <section className="space-y-2 break-inside-avoid">
+          <h3 className="text-sm font-medium text-muted-foreground">目前用藥與飲食</h3>
+          {activePrescriptions === null ? (
+            <p role="alert" className="text-sm text-destructive">
+              用藥清單讀取失敗，請重新整理頁面；列印前請確認這一區有內容。
+            </p>
+          ) : activePrescriptions.length === 0 ? (
+            <p className="text-sm text-muted-foreground">沒有記錄使用中的用藥或處方飼料。</p>
+          ) : (
+            <ul className="grid grid-cols-1 gap-x-6 gap-y-1 text-sm sm:grid-cols-2 print:grid-cols-2">
+              {activePrescriptions.map((item) => {
+                const period = formatPrescriptionPeriod(item)
+                return (
+                  <li key={item.id} className="py-0.5">
+                    <span className="font-medium">{item.name}</span>
+                    <span className="text-xs text-muted-foreground">
+                      （{PRESCRIPTION_KIND_LABELS[item.kind]}）
+                    </span>
+                    {item.dosage && <span>：{item.dosage}</span>}
+                    {period && (
+                      <span className="ml-1 text-xs text-muted-foreground tabular-nums">
+                        {period}
+                      </span>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+          <p className="text-xs text-muted-foreground">
+            由飼主依獸醫師指示記錄，劑量與用法請以病歷為準。
+          </p>
+        </section>
 
         <section className="space-y-2">
           <h3 className="text-sm font-medium text-muted-foreground">血檢趨勢</h3>

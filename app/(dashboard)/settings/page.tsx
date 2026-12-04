@@ -1,16 +1,35 @@
-import { Bell, ChevronRight, Users } from 'lucide-react'
-import Link from 'next/link'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { Bell, BellRing, FileText, Pill, Users } from 'lucide-react'
 
 import { PendingInvitationsSection } from '@/components/pending-invitations-section'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { getCatProfile } from '@/lib/data/cat-profile'
 import { listPendingInvitationsForUser } from '@/lib/data/pet-caregivers'
+import { listPrescriptions } from '@/lib/data/prescriptions'
+import { groupPrescriptions, PRESCRIPTIONS_HREF } from '@/lib/prescriptions'
 import { createClient } from '@/lib/supabase/server'
+import { toTaipeiDateString } from '@/lib/utils'
 
 import { CatProfileForm } from './cat-profile-form'
+import { SettingsGroup, SettingsRow } from './settings-list'
 import { SignOutButton } from './sign-out-button'
 
-// 貓咪基本資料、目標水量與醫囑設定
+// 「使用中 N 項」只是入口提示：讀取失敗時不顯示數字，不能讓整個設定頁（含登出）跟著壞掉。
+// 以伺服器的台北日期判斷；停用日期剛好是今天、跨過午夜這類差一天的情況，點進清單頁會依裝置日期重新分組
+async function getActivePrescriptionCount(
+  supabase: SupabaseClient,
+  petId: string
+): Promise<number | null> {
+  try {
+    const prescriptions = await listPrescriptions(supabase, petId)
+    return groupPrescriptions(prescriptions, toTaipeiDateString(new Date())).active.length
+  } catch (error) {
+    console.error('讀取醫囑與用藥失敗，設定頁先不顯示使用中項目數', error)
+    return null
+  }
+}
+
+// 設定頁（ADR-015 起改成分組清單）：貓咪資料、照護（醫囑與用藥、提醒、協作者）、通知與說明、帳號
 export default async function SettingsPage() {
   const supabase = await createClient()
   const {
@@ -22,22 +41,12 @@ export default async function SettingsPage() {
   const isOwner = !catProfile || catProfile.ownerId === user?.id
   // 跟「沒有貓咪資料」的空狀態分開判斷：一個人可能已經有自己的貓，同時又收到別人的協作邀請
   const pendingInvitations = user ? await listPendingInvitationsForUser(supabase, user.id) : []
+  const activePrescriptionCount = catProfile
+    ? await getActivePrescriptionCount(supabase, catProfile.id)
+    : null
 
   return (
-    <div className="space-y-4">
-      <Link
-        href="/notifications"
-        className="flex items-center gap-3 rounded-2xl bg-card p-4 shadow-(--card-shadow) focus-visible:outline-2 focus-visible:outline-ring"
-      >
-        <Bell className="size-5 text-primary" aria-hidden="true" />
-        <span className="flex-1 text-sm font-semibold">通知中心</span>
-        {pendingInvitations.length > 0 && (
-          <span className="text-xs text-muted-foreground">
-            {pendingInvitations.length} 則待處理邀請
-          </span>
-        )}
-        <ChevronRight className="size-4" aria-hidden="true" />
-      </Link>
+    <div className="space-y-5">
       <PendingInvitationsSection invitations={pendingInvitations} />
 
       <Card>
@@ -56,34 +65,53 @@ export default async function SettingsPage() {
             </p>
           )}
           <CatProfileForm catProfile={catProfile} isReadOnly={!isOwner} />
-          {catProfile && (
-            <div className="space-y-2">
-              {isOwner && (
-                <Link
-                  href="/settings/caregivers"
-                  className="flex items-center gap-3 rounded-2xl bg-input p-3.5 transition-colors hover:bg-secondary"
-                >
-                  <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-secondary text-primary">
-                    <Users className="size-5" aria-hidden="true" />
-                  </span>
-                  <span className="flex-1 text-sm font-semibold">管理協作者</span>
-                  <ChevronRight className="size-4 text-muted-foreground" aria-hidden="true" />
-                </Link>
-              )}
-              <Link
-                href="/settings/reminders"
-                className="flex items-center gap-3 rounded-2xl bg-input p-3.5 transition-colors hover:bg-secondary"
-              >
-                <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-[#EAE6EF] text-[#76638C]">
-                  <Bell className="size-5" aria-hidden="true" />
-                </span>
-                <span className="flex-1 text-sm font-semibold">主動提醒排程</span>
-                <ChevronRight className="size-4 text-muted-foreground" aria-hidden="true" />
-              </Link>
-            </div>
-          )}
         </CardContent>
       </Card>
+
+      {catProfile && (
+        <SettingsGroup title="照護">
+          <SettingsRow
+            href={PRESCRIPTIONS_HREF}
+            icon={Pill}
+            iconClassName="bg-[#F5E5D8] text-[#8A4A26]"
+            label="醫囑與用藥"
+            detail={activePrescriptionCount ? `使用中 ${activePrescriptionCount} 項` : undefined}
+          />
+          <SettingsRow
+            href="/settings/reminders"
+            icon={BellRing}
+            iconClassName="bg-[#EAE6EF] text-[#76638C]"
+            label="主動提醒排程"
+          />
+          {/* 協作者只能由飼主管理 */}
+          {isOwner && (
+            <SettingsRow
+              href="/settings/caregivers"
+              icon={Users}
+              iconClassName="bg-secondary text-primary"
+              label="管理協作者"
+            />
+          )}
+        </SettingsGroup>
+      )}
+
+      <SettingsGroup title="通知與說明">
+        <SettingsRow
+          href="/notifications?from=settings"
+          icon={Bell}
+          iconClassName="bg-secondary text-primary"
+          label="通知中心"
+          detail={
+            pendingInvitations.length > 0 ? `${pendingInvitations.length} 則待處理邀請` : undefined
+          }
+        />
+        <SettingsRow
+          href="/service?from=settings#medical-disclaimer"
+          icon={FileText}
+          iconClassName="bg-muted text-muted-foreground"
+          label="服務說明與醫療免責聲明"
+        />
+      </SettingsGroup>
 
       <Card>
         <CardHeader>
@@ -95,14 +123,6 @@ export default async function SettingsPage() {
               已登入：<span className="font-medium">{user.email}</span>
             </p>
           )}
-
-          <Link
-            href="/service#medical-disclaimer"
-            className="block text-sm text-muted-foreground underline underline-offset-4"
-          >
-            服務說明與醫療免責聲明
-          </Link>
-
           <SignOutButton />
         </CardContent>
       </Card>

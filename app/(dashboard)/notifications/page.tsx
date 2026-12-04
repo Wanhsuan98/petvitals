@@ -10,6 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { getCatProfile } from '@/lib/data/cat-profile'
 import { listPendingInvitationsForUser } from '@/lib/data/pet-caregivers'
 import { listRecentDeliveriesForUser, type PushDelivery } from '@/lib/data/push-deliveries'
+import { originBackHref, parseOrigin, withOrigin, type OriginParams } from '@/lib/navigation-origin'
 import { createClient } from '@/lib/supabase/server'
 
 import { RefreshNotificationsButton } from './refresh-notifications-button'
@@ -27,7 +28,13 @@ async function getRecentDeliveries(
   }
 }
 
-export default async function NotificationsPage() {
+// 從首頁鈴鐺或設定頁進來，返回時回到原本那一頁（ADR-016）
+export default async function NotificationsPage({
+  searchParams
+}: {
+  searchParams: Promise<OriginParams>
+}) {
+  const origin = parseOrigin(await searchParams, ['settings'])
   const supabase = await createClient()
   const {
     data: { user }
@@ -42,7 +49,10 @@ export default async function NotificationsPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="通知中心" backHref={catProfile ? '/' : '/settings'} />
+      <PageHeader
+        title="通知中心"
+        backHref={originBackHref(origin, catProfile ? '/' : '/settings')}
+      />
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">查看邀請與本裝置的推播設定。</p>
         <RefreshNotificationsButton />
@@ -91,7 +101,9 @@ export default async function NotificationsPage() {
               <Button
                 variant="outline"
                 nativeButton={false}
-                render={<Link href="/settings/reminders" />}
+                render={
+                  <Link href={withOrigin('/settings/reminders', { from: 'notifications' })} />
+                }
               >
                 查看提醒排程
               </Button>

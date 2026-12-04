@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { getDailyCareStatus } from '@/lib/clinical'
-import type { CatProfile, DailyCareLog } from '@/lib/schemas'
+import type { CatProfile, DailyCareLog, Prescription } from '@/lib/schemas'
 import { formatDateWithWeekday } from '@/lib/utils'
 
 // 首頁與打卡頁改版：localTime 為 null 相當於伺服器渲染，有值則是取得裝置時間後的畫面
@@ -125,23 +125,69 @@ describe('summarizeRecentWeight', () => {
 })
 
 describe('home page', () => {
-  function render(logs: DailyCareLog[], cat: CatProfile = catProfile) {
+  function render(
+    logs: DailyCareLog[],
+    cat: CatProfile = catProfile,
+    prescriptions: Prescription[] = []
+  ) {
     return renderToStaticMarkup(
       createElement(DashboardHomeClient, {
         catProfile: cat,
         dailyCareLogs: logs,
         pendingInvitationCount: 0,
+        prescriptions,
         serverToday: TODAY
       })
     )
   }
+
+  function makePrescription(id: number, overrides: Partial<Prescription> = {}): Prescription {
+    return {
+      id: `00000000-0000-4000-b000-${String(id).padStart(12, '0')}`,
+      petId: catProfile.id ?? '00000000-0000-4000-8000-000000000002',
+      name: `用藥${id}`,
+      kind: 'MEDICATION',
+      ...overrides
+    }
+  }
+
+  it('shows medications in use between today care and weight, up to three', () => {
+    mocks.localTime = TODAY_LOCAL_TIME
+    const html = render([], catProfile, [
+      makePrescription(1, { dosage: '1/4 顆，每天 2 次' }),
+      makePrescription(2),
+      makePrescription(3),
+      makePrescription(4),
+      makePrescription(5, { endDate: '2026-01-01' }),
+      makePrescription(6, { startDate: '2027-01-01' })
+    ])
+    expect(html).toContain('目前用藥與飲食')
+    expect(html).toContain('共 4 項')
+    expect(html).toContain('1/4 顆，每天 2 次')
+    expect(html).toContain('還有 1 項')
+    expect(html).not.toContain('用藥4')
+    // 已停用、尚未開始的不放首頁
+    expect(html).not.toContain('用藥5')
+    expect(html).not.toContain('用藥6')
+    expect(html).toContain('href="/settings/prescriptions?from=home"')
+    expect(html.indexOf('今日照護')).toBeLessThan(html.indexOf('目前用藥與飲食'))
+    expect(html.indexOf('目前用藥與飲食')).toBeLessThan(html.indexOf('href="/records/weight'))
+  })
+
+  it('hides the medication card when nothing is in use', () => {
+    mocks.localTime = TODAY_LOCAL_TIME
+    const html = render([], catProfile, [makePrescription(1, { endDate: '2026-01-01' })])
+    expect(html).not.toContain('目前用藥與飲食')
+  })
 
   it('puts today care with the check-in button first and links to the details', () => {
     mocks.localTime = TODAY_LOCAL_TIME
     const html = render([makeLog(TODAY, 8), makeLog(TODAY, 14)])
     expect(html.indexOf('今日照護')).toBeLessThan(html.indexOf('新增血檢'))
     expect(html).toContain('href="/log"')
-    expect(html).toContain('href="/records/weight"')
+    // 從首頁進去的頁面，返回時回到首頁（ADR-016）
+    expect(html).toContain('href="/records/weight?from=home"')
+    expect(html).toContain('href="/records/new?from=home"')
     expect(html).toContain('12 月 3 日 星期四')
     expect(html).toContain('進行中')
     expect(html).toContain('今天打卡 2 次・最後一次 14:00')

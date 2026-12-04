@@ -393,6 +393,59 @@ export const UrineTestWriteSchema = UrineTestFieldsSchema.omit({
   .superRefine(refineHasUrineResult)
 export type UrineTestWriteInput = z.output<typeof UrineTestWriteSchema>
 
+// ==========================================
+// 10. 醫囑與用藥 Schema（ADR-015，見 docs/02-data-contract/prescription.md）
+// 只記錄、不判斷：劑量與頻率照獸醫師寫的原文存成文字，App 不解析也不檢查。
+// 停用的項目填停用日期保留在清單裡，不刪除；開始與停用日期都可以是未來（預定開始、預定停藥）
+// ==========================================
+export const PRESCRIPTION_KINDS = ['MEDICATION', 'PRESCRIPTION_DIET', 'OTHER'] as const
+export type PrescriptionKind = (typeof PRESCRIPTION_KINDS)[number]
+
+export const PRESCRIPTION_END_BEFORE_START_MESSAGE = '停用日期不能早於開始日期'
+
+const optionalDateSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, '日期格式必須為 YYYY-MM-DD')
+  .refine(isValidCalendarDate, '請輸入實際存在的日期')
+  .optional()
+
+// 欄位上限與 migration 的 check 一致，調整時兩邊要一起改
+export const PrescriptionFieldsSchema = z.object({
+  id: z.string().uuid().optional(),
+  petId: z.string().uuid(),
+  name: z.string().trim().min(1, '請輸入名稱').max(40, '名稱最多 40 個字'),
+  kind: z.enum(PRESCRIPTION_KINDS).default('MEDICATION'),
+  dosage: z.string().trim().max(60, '最多 60 個字').optional(),
+  startDate: optionalDateSchema,
+  endDate: optionalDateSchema,
+  notes: z.string().trim().max(200, '備註上限 200 字').optional(),
+  createdAt: z.string().datetime().optional()
+})
+
+// 錯誤掛在停用日期欄位上，表單才知道要顯示在哪裡
+export function refineEndNotBeforeStart(
+  item: { startDate?: string; endDate?: string },
+  ctx: z.RefinementCtx
+): void {
+  if (item.startDate && item.endDate && item.endDate < item.startDate) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['endDate'],
+      message: PRESCRIPTION_END_BEFORE_START_MESSAGE
+    })
+  }
+}
+
+export const PrescriptionSchema = PrescriptionFieldsSchema.superRefine(refineEndNotBeforeStart)
+
+// 新增與編輯時由使用者提供的欄位；petId 由伺服器依登入者的貓決定
+export const PrescriptionWriteSchema = PrescriptionFieldsSchema.omit({
+  id: true,
+  petId: true,
+  createdAt: true
+}).superRefine(refineEndNotBeforeStart)
+export type PrescriptionWriteInput = z.output<typeof PrescriptionWriteSchema>
+
 export type CatProfile = z.infer<typeof CatProfileSchema>
 export type DailyCareLog = z.infer<typeof DailyCareLogSchema>
 export type BloodTest = z.output<typeof StoredBloodTestSchema>
@@ -401,3 +454,4 @@ export type ReminderSchedule = z.infer<typeof ReminderScheduleSchema>
 export type PushSubscriptionRecord = z.infer<typeof PushSubscriptionSchema>
 export type BloodPressureReading = z.output<typeof BloodPressureReadingSchema>
 export type UrineTest = z.output<typeof UrineTestSchema>
+export type Prescription = z.output<typeof PrescriptionSchema>

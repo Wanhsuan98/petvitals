@@ -3,7 +3,13 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { ReportPeriod } from '@/lib/report-period'
-import type { BloodPressureReading, BloodTest, CatProfile, UrineTest } from '@/lib/schemas'
+import type {
+  BloodPressureReading,
+  BloodTest,
+  CatProfile,
+  Prescription,
+  UrineTest
+} from '@/lib/schemas'
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), back: vi.fn() }) }))
 
@@ -76,6 +82,7 @@ function renderReport(
     bloodTests?: BloodTest[]
     bloodPressureReadings?: BloodPressureReading[]
     urineTests?: UrineTest[]
+    prescriptions?: Prescription[] | null
     initialPeriod?: ReportPeriod
   } = {}
 ) {
@@ -86,6 +93,7 @@ function renderReport(
       bloodTests: overrides.bloodTests ?? monthlyTests,
       bloodPressureReadings: overrides.bloodPressureReadings ?? [],
       urineTests: overrides.urineTests ?? [],
+      prescriptions: overrides.prescriptions === undefined ? [] : overrides.prescriptions,
       serverToday: SERVER_TODAY,
       initialPeriod: overrides.initialPeriod ?? '1y'
     })
@@ -191,5 +199,58 @@ describe('report substage cards', () => {
     expect(html).toContain('尚無 UPC 紀錄')
     // 兩張卡都沒有區間標籤時，不顯示標籤的說明
     expect(html).not.toContain('子分期區間，僅供參考')
+  })
+})
+
+describe('report current medications', () => {
+  function makePrescription(overrides: Partial<Prescription>): Prescription {
+    return {
+      id: '00000000-0000-4000-b000-000000000001',
+      petId: PET_ID,
+      name: '降磷劑',
+      kind: 'MEDICATION',
+      ...overrides
+    }
+  }
+
+  it('lists only items in use on the report date', () => {
+    const html = renderReport({
+      prescriptions: [
+        makePrescription({ dosage: '1/4 顆，每天 2 次', startDate: '2026-11-01' }),
+        makePrescription({
+          id: '00000000-0000-4000-b000-000000000002',
+          name: '腎臟處方飼料',
+          kind: 'PRESCRIPTION_DIET'
+        }),
+        makePrescription({
+          id: '00000000-0000-4000-b000-000000000003',
+          name: '舊的止吐藥',
+          endDate: '2026-11-30'
+        }),
+        makePrescription({
+          id: '00000000-0000-4000-b000-000000000004',
+          name: '下週開始的藥',
+          startDate: '2026-12-10'
+        })
+      ]
+    })
+    expect(html).toContain('目前用藥與飲食')
+    expect(html).toContain('降磷劑')
+    expect(html).toContain('1/4 顆，每天 2 次')
+    expect(html).toContain('2026-11-01 起')
+    expect(html).toContain('腎臟處方飼料')
+    expect(html).toContain('（處方飼料）')
+    expect(html).not.toContain('舊的止吐藥')
+    expect(html).not.toContain('下週開始的藥')
+  })
+
+  it('says when nothing is in use', () => {
+    expect(renderReport()).toContain('沒有記錄使用中的用藥或處方飼料')
+  })
+
+  it('flags a failed read instead of looking like no medication', () => {
+    const html = renderReport({ prescriptions: null })
+    expect(html).toContain('用藥清單讀取失敗')
+    expect(html).not.toContain('沒有記錄使用中的用藥或處方飼料')
   })
 })

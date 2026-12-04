@@ -122,6 +122,15 @@ exists (
 - **上線順序**：只新增資料表、不動既有資料表，migration 可以比新程式早套用；但新程式的紀錄頁會讀這張表，**部署新程式前一定要先套用**，否則紀錄頁會讀取失敗。
 - **本機驗證**（2026-12-02）：同上方的 Docker postgres 做法，依序套用全部 27 個 migration 後，用四種身分測過讀寫刪，也測過「至少一項結果」、USG／UPC 範圍、選項與長度的 check、刪除貓咪時連帶刪除，以及 migration 重複執行。
 
+## 醫囑與用藥（ADR-015）
+
+`prescriptions`（`20261204000000_add_prescriptions.sql`），欄位與規則見 [../02-data-contract/prescription.md](../02-data-contract/prescription.md)。
+
+- **RLS**：`owns_cat_profile` / `is_accepted_caregiver`，與尿檢相同。已補 `authenticated`、`service_role` 的 GRANT。
+- **上線順序**：只新增資料表、不動既有資料表，migration 可以比新程式早套用；但新程式的設定頁與回診報告會讀這張表，**部署新程式前一定要先套用**，否則兩頁都會讀取失敗。首頁的用藥卡片讀取失敗時只會不顯示，不影響首頁其餘部分。
+- **本機驗證**（2026-12-04）：同上方的 Docker postgres 做法，依序套用全部 migration 後，用飼主、accepted caregiver、pending caregiver、無關使用者四種身分測過讀寫刪；也測過名稱（含全空白）、類型、長度、停用日期早於開始日期的 check，邊界值（40／60 字、同一天開始與停用）、刪除貓咪時連帶刪除，以及 migration 重複執行。
+- 應用層：`app/(dashboard)/current-prescriptions-card.tsx`（首頁卡片）、`app/(dashboard)/settings/prescriptions/`（清單、新增、編輯，Server Action 依登入者的貓決定 `pet_id`）、`app/(export)/report/[petId]/`（目前用藥與飲食）。
+
 ## AI 功能（規劃中，見 ADR-010）
 
 Status: Planned

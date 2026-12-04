@@ -1,11 +1,9 @@
-import Link from 'next/link'
-
 import { PageHeader } from '@/components/page-header'
-import { Button } from '@/components/ui/button'
 import { listBloodTests } from '@/lib/data/blood-tests'
 import { requireCatProfile } from '@/lib/require-cat-profile'
 import { toTaipeiDateString } from '@/lib/utils'
 
+import { NewBloodTestLink } from '../new-blood-test-link'
 import { PhosphorusClient } from './phosphorus-client'
 
 export default async function PhosphorusPage() {
@@ -17,13 +15,7 @@ export default async function PhosphorusPage() {
       <PageHeader
         title="血磷"
         backHref="/records"
-        action={
-          <Button
-            size="sm"
-            nativeButton={false}
-            render={<Link href="/records/new">新增血檢</Link>}
-          />
-        }
+        action={<NewBloodTestLink from="phosphorus" />}
       />
       <PhosphorusClient
         bloodTests={bloodTests}

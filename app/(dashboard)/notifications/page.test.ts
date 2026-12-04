@@ -51,10 +51,18 @@ beforeEach(() => {
   mocks.listDeliveries.mockResolvedValue([])
 })
 
+// 頁首返回箭頭的連結（屬性順序不固定，先找到那個 <a> 再取 href）
+function backHrefOf(html: string): string | undefined {
+  const anchor = html.match(/<a[^>]*aria-label="返回"[^>]*>/)?.[0]
+  return anchor?.match(/href="([^"]*)"/)?.[1]
+}
+
 describe('notification center', () => {
   it('redirects unauthenticated users before querying invitations', async () => {
     mocks.getUser.mockResolvedValue({ data: { user: null } })
-    await expect(NotificationsPage()).rejects.toThrow('redirect:/login')
+    await expect(NotificationsPage({ searchParams: Promise.resolve({}) })).rejects.toThrow(
+      'redirect:/login'
+    )
     expect(mocks.listInvitations).not.toHaveBeenCalled()
   })
 
@@ -70,7 +78,9 @@ describe('notification center', () => {
         catName: '小橘'
       }
     ])
-    const html = renderToStaticMarkup(await NotificationsPage())
+    const html = renderToStaticMarkup(
+      await NotificationsPage({ searchParams: Promise.resolve({}) })
+    )
     expect(html).toContain('小橘')
     expect(html).toContain('接受邀請')
     expect(html).toContain('先建立貓咪資料或接受協作邀請')
@@ -78,10 +88,12 @@ describe('notification center', () => {
   })
 
   it('shows an empty state without hiding device push settings', async () => {
-    const html = renderToStaticMarkup(await NotificationsPage())
+    const html = renderToStaticMarkup(
+      await NotificationsPage({ searchParams: Promise.resolve({}) })
+    )
     expect(html).toContain('目前沒有待處理的協作邀請')
     expect(html).toContain('本裝置推播')
-    expect(html).not.toContain('href="/settings/reminders"')
+    expect(html).not.toContain('href="/settings/reminders')
   })
 
   it('offers caregivers reminder viewing instead of owner management', async () => {
@@ -94,13 +106,38 @@ describe('notification center', () => {
         targetWeightKg: 4.2
       })
     )
-    const html = renderToStaticMarkup(await NotificationsPage())
+    const html = renderToStaticMarkup(
+      await NotificationsPage({ searchParams: Promise.resolve({}) })
+    )
     expect(html).toContain('提醒由飼主設定')
-    expect(html).toContain('href="/settings/reminders"')
+    // 從通知中心進提醒排程，返回時回到通知中心（ADR-016）
+    expect(html).toContain('href="/settings/reminders?from=notifications"')
+  })
+
+  it('returns to the page the user came from', async () => {
+    mocks.getCatProfile.mockResolvedValue(
+      CatProfileSchema.parse({
+        id: invitationId,
+        ownerId: userId,
+        name: '小橘',
+        birthYear: 2019,
+        targetWeightKg: 4.2
+      })
+    )
+    const fromHome = renderToStaticMarkup(
+      await NotificationsPage({ searchParams: Promise.resolve({}) })
+    )
+    expect(backHrefOf(fromHome)).toBe('/')
+    const fromSettings = renderToStaticMarkup(
+      await NotificationsPage({ searchParams: Promise.resolve({ from: 'settings' }) })
+    )
+    expect(backHrefOf(fromSettings)).toBe('/settings')
   })
 
   it('shows the push delivery log empty state', async () => {
-    const html = renderToStaticMarkup(await NotificationsPage())
+    const html = renderToStaticMarkup(
+      await NotificationsPage({ searchParams: Promise.resolve({}) })
+    )
     expect(html).toContain('最近推播紀錄')
     expect(html).toContain('還沒有推播紀錄')
   })
@@ -108,14 +145,18 @@ describe('notification center', () => {
   it('keeps the page usable when the delivery log cannot be read', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     mocks.listDeliveries.mockRejectedValue(new Error('offline'))
-    const html = renderToStaticMarkup(await NotificationsPage())
+    const html = renderToStaticMarkup(
+      await NotificationsPage({ searchParams: Promise.resolve({}) })
+    )
     expect(html).toContain('暫時無法讀取推播紀錄')
     expect(html).toContain('本裝置推播')
   })
 
   it('propagates query failures to the route error boundary', async () => {
     mocks.listInvitations.mockRejectedValue(new Error('offline'))
-    await expect(NotificationsPage()).rejects.toThrow('offline')
+    await expect(NotificationsPage({ searchParams: Promise.resolve({}) })).rejects.toThrow(
+      'offline'
+    )
   })
 })
 
@@ -171,6 +212,7 @@ describe('homepage notification badge', () => {
           catProfile,
           dailyCareLogs: [],
           pendingInvitationCount: count,
+          prescriptions: [],
           serverToday: '2026-12-03'
         })
       )

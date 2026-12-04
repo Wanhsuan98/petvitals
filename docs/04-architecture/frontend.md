@@ -32,8 +32,10 @@ app/
 │   │       ├── page.tsx             # 新增血檢報告表單（含 AI 辨識）
 │   │       └── loading.tsx
 │   └── settings/
-│       ├── page.tsx                 # 貓咪基本資料、目標水量與醫囑設定
+│       ├── page.tsx                 # 分組清單（ADR-015）：貓咪資料、照護、通知與說明、帳號
 │       ├── loading.tsx
+│       ├── settings-list.tsx        # 分組清單的群組與列元件
+│       ├── prescriptions/           # 醫囑與用藥清單 + new/、[id]/edit/（刪除在編輯頁）、loading.tsx
 │       ├── caregivers/page.tsx      # 協作者邀請/移除管理頁（永久免費）
 │       └── reminders/page.tsx       # 提醒排程設定頁（永久免費）
 ├── (export)/
@@ -47,7 +49,9 @@ app/
         └── send-reminders/route.ts  # cron-job.org 排程觸發，掃描到期提醒並發送 Web Push
 ```
 
-> 紀錄頁時間篩選（[ADR-009](../05-decisions/ADR-009-records-period-filter-and-charts.md)）：篩選狀態放在各詳細頁的網址參數（例如 `/records/kidney?range=`），`records/records-period.tsx` 的 `useRecordsPeriod` 用 `useSearchParams` 讀取、`window.history.replaceState` 切換（Next.js 會同步到 `useSearchParams`，不觸發伺服器請求）；篩選與彙總在 client 端對已取得的資料計算，不另外發查詢。區間計算在 `lib/records-period.ts`。新增與編輯頁從 `?range=` 取回篩選，只接受合法值後再組回詳細頁網址。趨勢圖在 `records/trend-charts.tsx`，時間軸使用 `chartjs-adapter-date-fns` 與 `date-fns`（皆為 MIT 授權的開源套件，非中國來源）。
+> 紀錄頁時間篩選（[ADR-009](../05-decisions/ADR-009-records-period-filter-and-charts.md)）：篩選狀態放在各詳細頁的網址參數（例如 `/records/kidney?range=`），`records/records-period.tsx` 的 `useRecordsPeriod` 用 `useSearchParams` 讀取、`window.history.replaceState` 切換（Next.js 會同步到 `useSearchParams`，不觸發伺服器請求）；篩選與彙總在 client 端對已取得的資料計算，不另外發查詢。區間計算在 `lib/records-period.ts`。新增與編輯頁從 `?range=` 取回篩選，只接受合法值後再組回詳細頁網址。趨勢圖在 `records/trend-charts.tsx`，時間軸使用 `chartjs-adapter-date-fns` 與 `date-fns`（皆為 MIT 授權的開源套件，非中國來源）。切換篩選時保留網址上的其他參數（例如 `?from=`）。
+
+> 返回路徑（[ADR-016](../05-decisions/ADR-016-back-to-origin-navigation.md)）：有多個入口的頁面，入口連結帶 `?from=<來源>`，頁面用 `lib/navigation-origin.ts` 的 `parseOrigin`（只接受該頁的固定入口）與 `originBackHref` 算出返回與儲存後的網址；腎指標、血磷頁的「新增血檢」是 client 元件 `records/new-blood-test-link.tsx`，才能帶上目前的時間篩選。血檢報告內頁沿用 `records/report-origin.ts`（ADR-012）。
 
 > `(dashboard)/` 下每個分頁路由都是各自獨立的 Server Component，每次切換分頁都會即時對 Supabase 發查詢；為了避免切換時畫面空白卡頓，每個分頁都補上對應內容形狀的 `loading.tsx` 骨架畫面（v1.2）。
 
