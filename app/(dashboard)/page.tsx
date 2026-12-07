@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { getCareSummary, type SavedCareSummary } from '@/lib/data/care-summaries'
 import { listDailyCareLogs } from '@/lib/data/daily-care-logs'
 import { countPendingInvitationsForUser } from '@/lib/data/pet-caregivers'
 import { listPrescriptions } from '@/lib/data/prescriptions'
@@ -33,12 +34,26 @@ async function getPrescriptions(supabase: SupabaseClient, petId: string): Promis
   }
 }
 
+// AI 回診前整理的入口只是輔助資訊：讀取失敗時當作還沒有摘要，首頁照常顯示
+async function getLatestCareSummary(
+  supabase: SupabaseClient,
+  petId: string
+): Promise<SavedCareSummary | null> {
+  try {
+    return await getCareSummary(supabase, petId)
+  } catch (error) {
+    console.error('[ai] 讀取照護摘要失敗，首頁入口先顯示為尚未產生', error)
+    return null
+  }
+}
+
 export default async function DashboardHomePage() {
   const { supabase, catProfile, userId } = await requireCatProfile()
-  const [dailyCareLogs, pendingInvitationCount, prescriptions] = await Promise.all([
+  const [dailyCareLogs, pendingInvitationCount, prescriptions, careSummary] = await Promise.all([
     listDailyCareLogs(supabase, catProfile.id),
     getPendingInvitationCount(supabase, userId),
-    getPrescriptions(supabase, catProfile.id)
+    getPrescriptions(supabase, catProfile.id),
+    getLatestCareSummary(supabase, catProfile.id)
   ])
 
   return (
@@ -47,6 +62,7 @@ export default async function DashboardHomePage() {
       dailyCareLogs={dailyCareLogs}
       pendingInvitationCount={pendingInvitationCount}
       prescriptions={prescriptions}
+      careSummary={careSummary}
       serverToday={toTaipeiDateString(new Date())}
     />
   )

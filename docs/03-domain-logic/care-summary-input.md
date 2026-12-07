@@ -1,9 +1,10 @@
 # Care Summary Input
 
-Status: Planned
-Introduced: 未定
-Implementation: `buildCareSummaryInput()`（預定放在 `lib/clinical.ts` 或新檔 `lib/ai/care-summary-input.ts`）
-決策：[ADR-010](../05-decisions/ADR-010-ai-blood-test-extraction-and-care-summary.md)
+Status: Implemented
+Introduced: 未定（隨 `feat/ai-care-summary` 發版時補上版本號）
+Implementation: `buildCareSummaryInput()`、`buildTrendMetric()`、`hasEnoughDataForSummary()`（`lib/ai/care-summary-input.ts`）
+Tests: `lib/ai/care-summary-input.test.ts`
+決策：[ADR-010](../05-decisions/ADR-010-ai-blood-test-extraction-and-care-summary.md)、[ADR-018](../05-decisions/ADR-018-care-summary-storage-and-medication-codes.md)
 
 ## Purpose
 
@@ -17,7 +18,7 @@ Implementation: `buildCareSummaryInput()`（預定放在 `lib/clinical.ts` 或�
 
 ## Current Rule
 
-輸入參數：全部 `DailyCareLog`、全部 `BloodTest`、`CatProfile`，以及裝置本地的「今天」（與 [weight-alert.md](./weight-alert.md) 相同，由呼叫端傳入，不在函式內讀系統時間）。
+輸入參數：全部 `DailyCareLog`、`BloodTest`、`BloodPressureReading`（呼叫端先依量測時間換算成日期）、`UrineTest`、`Prescription`、`CatProfile`，以及「今天」（由呼叫端傳入，不在函式內讀系統時間；Server Action 用台北日期，和使用次數的計算基準相同）。
 
 ### 期間
 
@@ -53,12 +54,24 @@ changePct   = (recent30Avg - first30Avg) / first30Avg × 100，四捨五入到�
 
 沿用 `groupDailyPointsByWeek()`（週一為一週開始，體重取該週最後一筆，輸液取有紀錄日子的平均），再加上飲水的週平均。
 
-### 血檢與規則結果
+### 血檢、血壓、尿蛋白
 
-- `bloodTests`：期間內全部血檢，依 `compareBloodTestsChronologically()` 排序。只送數值與日期，不送 `hospitalName`、`notes`。
-- `ruleResults.phosphorus`：對**全部資料中最新一筆**血檢（不限於期間內）呼叫 `evaluatePhosphorusStatus()`，與分期提示、回診報告的「最新一筆」一致。沒有任何血檢時為 null。
+- `bloodTests`：期間內全部血檢，依 `compareBloodTestsChronologically()` 排序。每份只送日期與有數值的項目（`{ analyte, value }`，標準單位），不送醫院、備註、儀器、參考區間、報告原文；只有原始寫法（例如「<0.2」）的項目不送。`analytes` 列出出現過的項目的名稱與單位。
+- `bloodPressure`：期間內醫院量的收縮壓（日期、數值、是否治療中），在家量的只送次數（子分期只採計醫院量，ADR-011 第 3c 步）。期間內沒有血壓紀錄時為 null。
+- `urineProtein`：期間內有 UPC 的尿檢（日期、UPC、有沒有發炎或出血跡象）。沒有時為 null。
+
+### 醫囑與用藥（ADR-018）
+
+- 送出期間內使用中、或期間內停用的項目；**尚未開始的不送**，期間開始前就停用的也不送。
+- 每一項只送代號、類型、開始與停用日期。代號依類型分組（`[藥物A]`、`[處方飼料A]`、`[其他A]`），各組依開始日期由舊到新給字母，沒有開始日期的排最前面；同一類最多 26 項。
+- 名稱、劑量、備註不送。「代號 → 名稱」的對照留在伺服器，AI 回傳後用來換回名稱。
+
+### 規則結果
+
+- `ruleResults.phosphorus`：對**全部資料中最新一筆有驗血磷的**血檢（不限於期間內）呼叫 `evaluatePhosphorusStatus()`，與分期提示、回診報告的「最新一筆」一致。沒有任何血檢時為 null。
 - `ruleResults.stageHint`：`evaluateStageHint()` 的結果。
 - `ruleResults.weightAlert`：`checkWeightLossAlert(logs, today)` 的結果（7 天視窗，不是 6 個月）。
+- `ruleResults.bloodPressureSubstage`、`ruleResults.proteinuriaSubstage`：`summarizeBloodPressureSubstage()`、`summarizeProteinuriaSubstage()` 的最新一筆落在的區間、次數與多次量測的判斷（[iris-substage.md](./iris-substage.md)）。
 
 ### 去識別化
 

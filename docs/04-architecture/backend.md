@@ -131,17 +131,27 @@ exists (
 - **本機驗證**（2026-12-04）：同上方的 Docker postgres 做法，依序套用全部 migration 後，用飼主、accepted caregiver、pending caregiver、無關使用者四種身分測過讀寫刪；也測過名稱（含全空白）、類型、長度、停用日期早於開始日期的 check，邊界值（40／60 字、同一天開始與停用）、刪除貓咪時連帶刪除，以及 migration 重複執行。
 - 應用層：`app/(dashboard)/current-prescriptions-card.tsx`（首頁卡片）、`app/(dashboard)/settings/prescriptions/`（清單、新增、編輯，Server Action 依登入者的貓決定 `pet_id`）、`app/(export)/report/[petId]/`（目前用藥與飲食）。
 
-## AI 功能（規劃中，見 ADR-010）
+## 回診前整理的保存（ADR-018）
 
-Status: Planned
+`care_summaries`（`20261205000000_add_care_summaries.sql`），欄位與規則見 [../02-data-contract/care-summary.md](../02-data-contract/care-summary.md)。
 
-血檢報告辨識與回診前照護摘要的後端設計。需求見 [../01-requirements/blood-test.md](../01-requirements/blood-test.md#ai-血檢報告辨識)、[../01-requirements/report.md](../01-requirements/report.md#ai-回診前照護摘要)，決策見 [ADR-010](../05-decisions/ADR-010-ai-blood-test-extraction-and-care-summary.md)。
+- **RLS**：`owns_cat_profile` / `is_accepted_caregiver`，飼主與 accepted caregiver 都能讀寫刪。主鍵是 `pet_id`，產生時 upsert 覆蓋。已補 `authenticated`、`service_role` 的 GRANT。
+- **上線順序**：只新增資料表，migration 可以比新程式早套用；**部署新程式前一定要先套用**，否則首頁與報告的 AI 區塊會顯示成「還沒有摘要」、產生後保存失敗。
+- **本機驗證**（2026-12-04）：同上方的 Docker postgres 做法，依序套用全部 migration 後，用飼主、accepted caregiver、pending caregiver、無關使用者四種身分測過讀取、upsert 覆蓋、更新、刪除；也測過內容必須是物件、大小上限、期間順序的 check，刪除貓咪時連帶刪除，以及 migration 重複執行。
+- **請求流程**（`app/(dashboard)/care-summary-actions.ts`）：確認登入 → 讀取五種紀錄 → `buildCareSummaryInput()` 去識別化 → 資料不足時直接回傳（不占名額）→ `claim_ai_usage()` → 呼叫 API → 格式與內容檢查（`checkCareSummaryOutput()`）→ `finish_ai_usage()` → 代號換回名稱 → upsert 保存 → 刷新首頁與報告。回診報告頁設 `maxDuration = 60`（產生只在這一頁），AI client 逾時 45 秒，這個請求**不重試**（`maxRetries: 0`）：SDK 逾時也會重試，45 秒 × 2 次會超過 maxDuration，平台中斷時使用紀錄會停在 `PENDING` 而被計次。
+- **畫面讀取**：回診報告用 `lib/data/care-summary-view.ts` 讀摘要、剩餘次數、各表最新一筆的建立時間（判斷是否有新紀錄）；首頁入口只讀摘要（日期與問題數）。都是輔助資訊，讀取失敗時降級，不讓首頁或報告整頁壞掉。
+
+## AI 功能（見 ADR-010、ADR-018）
+
+Status: Implemented
+
+血檢報告辨識與回診前照護摘要的後端設計。需求見 [../01-requirements/blood-test.md](../01-requirements/blood-test.md#ai-血檢報告辨識)、[../01-requirements/report.md](../01-requirements/report.md#ai-回診前整理)，決策見 [ADR-010](../05-decisions/ADR-010-ai-blood-test-extraction-and-care-summary.md)。
 
 - **呼叫位置**：只從 Server Action 呼叫 Claude API（`@anthropic-ai/sdk`），瀏覽器不直接接觸 API。`lib/ai/anthropic.ts`、`extract-blood-test.ts`、`blood-test-extraction-prompt.ts` 開頭引用 `server-only`，前端元件不小心引用時會在建置階段報錯；測試環境透過 `vitest.config.mts` 的 alias 指向空模組。金鑰放在 `ANTHROPIC_API_KEY`，**不能加 `NEXT_PUBLIC_` 前綴**。
 - **模型**：`claude-opus-5-5`，`effort` 在辨識用 `low`、在摘要用 `medium`；開啟 server-side fallback（`fallbacks: "default"`）。輸出用 structured output 固定格式，伺服器端再用 Zod 驗證一次。
 - **實測數據**（2026-11-27，本機 dev server，虛構的測試報告圖片）：一次辨識從送出到回應約 5.5 秒，輸入約 3,900 token、輸出約 220 token，費用約 US$0.02。民國年日期、µg/dL、報告上的其他項目（ALT）都正確處理；SI 制單位的報告全部留白並提示換算。真實報告的照片品質、版面差異較大，正式上線前要再用實際報告測試。
 - **照片大小**：照片經由 Server Action 上傳，Server Action 的 request body 預設上限是 1MB（專案目前沒有設定 `serverActions.bodySizeLimit`）。前端要壓縮到 900 KB 以下，並在轉成 JPEG 時去除 EXIF，見 [../02-data-contract/blood-test-extraction.md](../02-data-contract/blood-test-extraction.md)。
 - **請求流程**：確認登入 → `claim_ai_usage()` 占名額（內部檢查權限、每天上限與總嘗試上限）→ 呼叫 API → `finish_ai_usage()` 記錄狀態與 token 數 → 回傳結果。資料表與函式見 [../02-data-contract/ai-usage-log.md](../02-data-contract/ai-usage-log.md)。
-- **不保存內容**：照片、prompt、AI 輸出都不寫入資料庫、Storage 或 log。錯誤 log 只記錄錯誤代碼，不記錄請求內容（照片 base64 和照護數據都可能出現在錯誤物件裡，log 前要剝除）。
+- **不保存內容**：照片、prompt、AI 原始回應都不寫入資料庫、Storage 或 log。唯一的例外是回診前整理：通過檢查、用藥代號換回名稱後的摘要內容保存在 `care_summaries`（每隻貓一份，ADR-018）。錯誤 log 只記錄錯誤代碼，不記錄請求內容（照片 base64 和照護數據都可能出現在錯誤物件裡，log 前要剝除）。
 - **Anthropic 端的資料處理**（2026-11-27 查證官方頁面，細節與來源見 ADR-010 第 5 節）：一般 API 的輸入輸出在 30 天內刪除（被標記違規者最長保存 2 年）；商業 API 預設不用於訓練；`claude-opus-5-5` 不是 Covered Model；`inference_geo` 只有 `global` 與 `us` 兩種，資料一定會在台灣境外處理。
 - **新增資料表** `ai_usage_logs`：沿用本文件開頭的維運提醒，記得補 `authenticated`、`service_role` 的 GRANT。`claim_ai_usage` 用 `pg_advisory_xact_lock` 序列化併發請求，做法與 `enforce_caregiver_cap` 相同。

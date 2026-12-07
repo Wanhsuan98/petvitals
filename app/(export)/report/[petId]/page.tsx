@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation'
 
 import { listBloodPressureReadings } from '@/lib/data/blood-pressure'
 import { listBloodTests } from '@/lib/data/blood-tests'
+import { loadCareSummaryView } from '@/lib/data/care-summary-view'
 import { listDailyCareLogs } from '@/lib/data/daily-care-logs'
 import { listPrescriptions } from '@/lib/data/prescriptions'
 import { listUrineTests } from '@/lib/data/urine-tests'
@@ -27,6 +28,9 @@ async function getPrescriptionsOrNull(
   }
 }
 
+// 報告頁的 AI 回診前整理可以直接產生摘要（Server Action），AI client 逾時 45 秒，留一點餘裕
+export const maxDuration = 60
+
 // 獸醫回診專用 A4 橫式列印佈局
 export default async function ReportPage({
   params,
@@ -43,13 +47,14 @@ export default async function ReportPage({
     redirect(`/report/${catProfile.id}`)
   }
 
-  const [dailyCareLogs, bloodTests, bloodPressureReadings, urineTests, prescriptions] =
+  const [dailyCareLogs, bloodTests, bloodPressureReadings, urineTests, prescriptions, careSummary] =
     await Promise.all([
       listDailyCareLogs(supabase, catProfile.id),
       listBloodTests(supabase, catProfile.id),
       listBloodPressureReadings(supabase, catProfile.id),
       listUrineTests(supabase, catProfile.id),
-      getPrescriptionsOrNull(supabase, catProfile.id)
+      getPrescriptionsOrNull(supabase, catProfile.id),
+      loadCareSummaryView(supabase, catProfile.id)
     ])
 
   return (
@@ -60,6 +65,7 @@ export default async function ReportPage({
       bloodPressureReadings={bloodPressureReadings}
       urineTests={urineTests}
       prescriptions={prescriptions}
+      careSummary={careSummary}
       serverToday={toTaipeiDateString(new Date())}
       initialPeriod={parseReportPeriod(range)}
     />

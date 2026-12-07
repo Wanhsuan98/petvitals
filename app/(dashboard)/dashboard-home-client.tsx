@@ -16,11 +16,14 @@ import Link from 'next/link'
 import { Sparkline } from '@/components/sparkline'
 import { Progress, ProgressLabel, ProgressValue } from '@/components/ui/progress'
 import { calculateDailyProgress, checkWeightLossAlert, getDailyCareStatus } from '@/lib/clinical'
+import { CARE_SUMMARY_ANCHOR } from '@/lib/constants'
+import type { SavedCareSummary } from '@/lib/data/care-summaries'
 import { groupPrescriptions } from '@/lib/prescriptions'
 import type { CatProfile, DailyCareLog, Prescription } from '@/lib/schemas'
 import { useLocalTime } from '@/lib/use-local-time'
 import { cn, formatDateWithWeekday, toLocalDateString } from '@/lib/utils'
 
+import { CareSummaryLink } from './care-summary-link'
 import { CurrentPrescriptionsCard } from './current-prescriptions-card'
 import { formatWeightChange, summarizeRecentWeight, WEIGHT_TREND_WINDOW_DAYS } from './home-summary'
 import { QuickActionCard } from './quick-action-card'
@@ -50,18 +53,21 @@ function formatLogTime(recordedAt: string): string {
 }
 
 // 首頁：最上面回答「今天做完了沒」，再放目前用藥（ADR-015）、體重與低頻捷徑。
-// 第 4 階段的 AI 照護摘要預定放在目前用藥與體重卡片之間
+// AI 回診前整理只放一列入口，在目前用藥與體重卡片之間（ADR-018）
 export function DashboardHomeClient({
   catProfile,
   dailyCareLogs,
   pendingInvitationCount,
   prescriptions,
+  careSummary,
   serverToday
 }: {
   catProfile: CatProfile
   dailyCareLogs: DailyCareLog[]
   pendingInvitationCount: number
   prescriptions: Prescription[]
+  // 最近一次的 AI 回診前整理；首頁只用產生時間與問題數做入口
+  careSummary: SavedCareSummary | null
   // 伺服器端的台北日期，只用在還沒取得本地日期時的日期顯示與用藥狀態判斷
   serverToday: string
 }) {
@@ -208,6 +214,12 @@ export function DashboardHomeClient({
       )}
 
       <CurrentPrescriptionsCard activePrescriptions={activePrescriptions} />
+
+      <CareSummaryLink
+        href={`/report/${catProfile.id}#${CARE_SUMMARY_ANCHOR}`}
+        generatedAt={careSummary?.generatedAt}
+        questionCount={careSummary?.summary.questionsForVet.length ?? 0}
+      />
 
       <Link
         href="/records/weight?from=home"

@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { getDailyCareStatus } from '@/lib/clinical'
+import type { SavedCareSummary } from '@/lib/data/care-summaries'
 import type { CatProfile, DailyCareLog, Prescription } from '@/lib/schemas'
 import { formatDateWithWeekday } from '@/lib/utils'
 
@@ -11,6 +12,7 @@ const mocks = vi.hoisted(() => ({ localTime: null as number | null }))
 
 vi.mock('@/lib/use-local-time', () => ({ useLocalTime: () => mocks.localTime }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
+vi.mock('@/app/(dashboard)/care-summary-actions', () => ({ generateCareSummaryAction: vi.fn() }))
 vi.mock('./log/actions', () => ({ createDailyCareLogAction: vi.fn() }))
 vi.mock('./log/edit-actions', () => ({
   updateDailyCareLogAction: vi.fn(),
@@ -128,7 +130,8 @@ describe('home page', () => {
   function render(
     logs: DailyCareLog[],
     cat: CatProfile = catProfile,
-    prescriptions: Prescription[] = []
+    prescriptions: Prescription[] = [],
+    careSummary: SavedCareSummary | null = null
   ) {
     return renderToStaticMarkup(
       createElement(DashboardHomeClient, {
@@ -136,6 +139,7 @@ describe('home page', () => {
         dailyCareLogs: logs,
         pendingInvitationCount: 0,
         prescriptions,
+        careSummary,
         serverToday: TODAY
       })
     )
@@ -172,6 +176,32 @@ describe('home page', () => {
     expect(html).toContain('href="/settings/prescriptions?from=home"')
     expect(html.indexOf('今日照護')).toBeLessThan(html.indexOf('目前用藥與飲食'))
     expect(html.indexOf('目前用藥與飲食')).toBeLessThan(html.indexOf('href="/records/weight'))
+  })
+
+  it('only links to the AI summary on the report, without showing AI content on home', () => {
+    mocks.localTime = TODAY_LOCAL_TIME
+    const before = render([])
+    expect(before).toContain('AI 回診前整理')
+    expect(before).toContain('回診前把近 6 個月的紀錄整理成重點')
+    expect(before).toContain(`href="/report/${catProfile.id}#ai-summary"`)
+
+    const html = render([], catProfile, [], {
+      summary: {
+        recentChanges: [{ metric: 'WEIGHT', text: '體重近期變化的內容' }],
+        systemAlerts: [],
+        questionsForVet: ['問題一？', '問題二？'],
+        dataNote: null
+      },
+      periodStart: '2026-06-03',
+      periodEnd: TODAY,
+      generatedAt: `${TODAY}T08:00:00.000Z`
+    })
+    expect(html).toContain('2 個可以問獸醫的問題')
+    expect(html).not.toContain('體重近期變化的內容')
+    expect(html).not.toContain('問題一？')
+    // 首頁不顯示 AI 內容，也就不需要比賽指定的提示文字
+    expect(html).not.toContain('本作品提供之資訊僅供輔助參考')
+    expect(html.indexOf('AI 回診前整理')).toBeLessThan(html.indexOf('href="/records/weight'))
   })
 
   it('hides the medication card when nothing is in use', () => {

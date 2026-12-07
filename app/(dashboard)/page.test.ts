@@ -7,7 +7,8 @@ const mocks = vi.hoisted(() => ({
   requireCatProfile: vi.fn(),
   listDailyCareLogs: vi.fn(),
   countPendingInvitations: vi.fn(),
-  listPrescriptions: vi.fn()
+  listPrescriptions: vi.fn(),
+  getCareSummary: vi.fn()
 }))
 
 vi.mock('@/lib/require-cat-profile', () => ({ requireCatProfile: mocks.requireCatProfile }))
@@ -16,6 +17,7 @@ vi.mock('@/lib/data/pet-caregivers', () => ({
   countPendingInvitationsForUser: mocks.countPendingInvitations
 }))
 vi.mock('@/lib/data/prescriptions', () => ({ listPrescriptions: mocks.listPrescriptions }))
+vi.mock('@/lib/data/care-summaries', () => ({ getCareSummary: mocks.getCareSummary }))
 vi.mock('./dashboard-home-client', () => ({ DashboardHomeClient: () => null }))
 
 import DashboardHomePage from './page'
@@ -31,7 +33,13 @@ const catProfile = CatProfileSchema.parse({
 
 async function renderedProps() {
   const element = await DashboardHomePage()
-  if (!isValidElement<{ pendingInvitationCount: number; prescriptions: unknown[] }>(element)) {
+  if (
+    !isValidElement<{
+      pendingInvitationCount: number
+      prescriptions: unknown[]
+      careSummary: unknown
+    }>(element)
+  ) {
     throw new Error('首頁應回傳 React element')
   }
   return element.props
@@ -43,6 +51,7 @@ beforeEach(() => {
   mocks.listDailyCareLogs.mockResolvedValue([])
   mocks.countPendingInvitations.mockResolvedValue(0)
   mocks.listPrescriptions.mockResolvedValue([])
+  mocks.getCareSummary.mockResolvedValue(null)
 })
 
 describe('dashboard home page', () => {
@@ -71,6 +80,15 @@ describe('dashboard home page', () => {
     mocks.listPrescriptions.mockRejectedValue(new Error('relation does not exist'))
 
     expect((await renderedProps()).prescriptions).toEqual([])
+    expect(consoleError).toHaveBeenCalled()
+    consoleError.mockRestore()
+  })
+
+  it('treats an unreadable AI summary as not generated yet', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    mocks.getCareSummary.mockRejectedValue(new Error('relation does not exist'))
+
+    expect((await renderedProps()).careSummary).toBeNull()
     expect(consoleError).toHaveBeenCalled()
     consoleError.mockRestore()
   })

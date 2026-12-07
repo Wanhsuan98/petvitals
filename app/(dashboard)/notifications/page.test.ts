@@ -29,6 +29,7 @@ vi.mock('@/lib/data/pet-caregivers', () => ({
 vi.mock('@/lib/data/push-deliveries', () => ({
   listRecentDeliveriesForUser: mocks.listDeliveries
 }))
+vi.mock('@/app/(dashboard)/care-summary-actions', () => ({ generateCareSummaryAction: vi.fn() }))
 vi.mock('next/navigation', () => ({ redirect: mocks.redirect }))
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidatePath }))
 vi.mock('@/components/push-subscribe-toggle', () => ({ PushSubscribeToggle: () => null }))
@@ -213,6 +214,7 @@ describe('homepage notification badge', () => {
           dailyCareLogs: [],
           pendingInvitationCount: count,
           prescriptions: [],
+          careSummary: null,
           serverToday: '2026-12-03'
         })
       )

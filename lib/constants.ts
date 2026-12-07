@@ -13,3 +13,13 @@ export const AI_PHOTO_CONSENT_ITEMS = [
   'PetVitals 不保存照片，上傳前也會移除照片內的位置等拍攝資訊（EXIF）。',
   '建議先裁掉報告上的飼主姓名、電話、晶片號碼等個人資料。'
 ] as const
+
+// 回診前照護摘要送出前的告知文字（ADR-010 第 3、5 節，ADR-018）。保存期間同上，不能寫得比官方更絕對
+export const AI_SUMMARY_CONSENT_ITEMS = [
+  '送出的是去識別化的數值與日期，不含貓名、飼主資訊、醫院名稱與備註；用藥只送類型、日期與代號，不送名稱與劑量。',
+  '資料會送到境外的 AI 服務（Anthropic）處理。一般情況下 30 天內刪除（違反服務使用政策等特殊情況可能保存更久），不用於訓練模型。',
+  '產生的摘要會保存在 PetVitals，這隻貓的飼主與協作者都看得到；重新產生會覆蓋上一份。'
+] as const
+
+// 回診報告上「AI 回診前整理」區塊的錨點，首頁的入口連結直接跳到這裡（ADR-018）
+export const CARE_SUMMARY_ANCHOR = 'ai-summary'

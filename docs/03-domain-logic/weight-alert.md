@@ -42,6 +42,8 @@ dropRate = (maxWeight - latestWeight) / maxWeight × 100
 (5.0 - 4.8) / 5.0 × 100 = 4%  →  Alert
 ```
 
+- 回診報告上半部「需要留意」也用這條規則呈現（`lib/visit-highlights.ts`，[ADR-019](../05-decisions/ADR-019-report-owner-focus-layer.md)）。
+
 ## Related Data Contract
 
 - [daily-care-log.md](../02-data-contract/daily-care-log.md)
