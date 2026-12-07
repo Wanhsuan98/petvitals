@@ -54,6 +54,8 @@ Tests: `lib/clinical.test.ts`
 
 `irisStage` 為使用者依獸醫診斷結果手動設定值，非系統自動判定。本比對僅供參考，不構成醫療建議，訊息文字本身也明確標註「僅供參考」。訊息只建議「和獸醫師討論」，不建議具體的藥物或飲食調整。
 
+- 回診報告上半部「需要留意」也用這條規則呈現（`lib/visit-highlights.ts`，[ADR-019](../05-decisions/ADR-019-report-owner-focus-layer.md)）。
+
 ## Related Data Contract
 
 - [cat-profile.md](../02-data-contract/cat-profile.md)（`irisStage` 欄位）

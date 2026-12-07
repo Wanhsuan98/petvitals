@@ -11,6 +11,7 @@ import type {
   UrineTest
 } from '@/lib/schemas'
 
+vi.mock('@/app/(dashboard)/care-summary-actions', () => ({ generateCareSummaryAction: vi.fn() }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), back: vi.fn() }) }))
 
 import { ReportView } from './report-view'
@@ -94,6 +95,7 @@ function renderReport(
       bloodPressureReadings: overrides.bloodPressureReadings ?? [],
       urineTests: overrides.urineTests ?? [],
       prescriptions: overrides.prescriptions === undefined ? [] : overrides.prescriptions,
+      careSummary: { saved: null, remaining: undefined, isStale: false },
       serverToday: SERVER_TODAY,
       initialPeriod: overrides.initialPeriod ?? '1y'
     })
@@ -252,5 +254,28 @@ describe('report current medications', () => {
     const html = renderReport({ prescriptions: null })
     expect(html).toContain('用藥清單讀取失敗')
     expect(html).not.toContain('沒有記錄使用中的用藥或處方飼料')
+  })
+})
+
+describe('report layers (ADR-019)', () => {
+  it('puts the owner-facing focus first and keeps it off the printout', () => {
+    const html = renderReport({ bloodTests: [makeBloodTest(1, '2026-10-28')] })
+    expect(html).toMatch(/<section[^>]*aria-labelledby="visit-focus-heading"[^>]*print:hidden/)
+    expect(html).toContain('小橘 這次回診的重點')
+    expect(html).toContain('需要留意')
+    expect(html).toContain('可以問獸醫的問題')
+    expect(html.indexOf('這次回診的重點')).toBeLessThan(html.indexOf('給獸醫的資料'))
+  })
+
+  it('collapses the vet data on phones only, and always prints it', () => {
+    const html = renderReport()
+    expect(html).toMatch(/aria-expanded="false"[^>]*aria-controls="vet-data"/)
+    expect(html).toContain('展開完整資料')
+    expect(html).toMatch(/id="vet-data" class="hidden[^"]*sm:block[^"]*print:block/)
+  })
+
+  it('does not print the AI summary unless the owner opts in', () => {
+    const html = renderReport()
+    expect(html).not.toContain('print:break-before-page')
   })
 })

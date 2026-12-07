@@ -12,7 +12,8 @@ export const AI_MODEL = 'claude-opus-5-5'
 // 模型拒答時由 API 端自動改用 Anthropic 建議的備援模型（server-side fallback，beta）
 export const AI_FALLBACK_BETA = 'server-side-fallback-2026-07-01'
 
-// 低於頁面 maxDuration（60 秒），讓逾時能被這裡接住並記為 FAILED，而不是整個 Server Action 被平台中斷
+// 低於頁面 maxDuration（60 秒），讓逾時能被這裡接住並記為 FAILED，而不是整個 Server Action 被平台中斷。
+// SDK 逾時也會重試，所以「逾時 × 嘗試次數」要小於 maxDuration；耗時長的請求（回診前整理）要自己關掉重試
 const REQUEST_TIMEOUT_MS = 45_000
 
 export function createAnthropicClient(): Anthropic {
@@ -30,7 +31,8 @@ export type AiTokenUsage = { inputTokens: number; outputTokens: number }
 export type AiCallOutcome<T> =
   | { status: 'SUCCEEDED'; data: T; model: string; usage: AiTokenUsage }
   | { status: 'REFUSED'; model: string; usage: AiTokenUsage }
-  | { status: 'INVALID'; errorCode: string; model: string; usage: AiTokenUsage }
+  // detail：給伺服器 log 排查用的位置與類別（例如「questionsForVet.2:too_big」），不含任何輸入或輸出內容
+  | { status: 'INVALID'; errorCode: string; detail?: string; model: string; usage: AiTokenUsage }
   | { status: 'FAILED'; errorCode: string }
 
 // 錯誤只轉成代碼：SDK 的錯誤物件可能帶有回應內容，不直接寫進 log 或資料庫

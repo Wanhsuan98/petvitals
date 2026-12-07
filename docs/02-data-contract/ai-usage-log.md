@@ -1,7 +1,7 @@
 # AiUsageLog
 
-Status: Planned
-Introduced: 未定
+Status: Implemented
+Introduced: 未定（血檢辨識隨 `feat/ai-features` 上線，照護摘要隨 `feat/ai-care-summary` 上線，發版時補上版本號）
 Implementation: `supabase/migrations/20261127000000_add_ai_usage_logs.sql`、`lib/data/ai-usage.ts`（剩餘次數計算 `countRemainingAiUsage()`，測試見 `lib/data/ai-usage.test.ts`）
 決策：[ADR-010](../05-decisions/ADR-010-ai-blood-test-extraction-and-care-summary.md)
 
@@ -53,4 +53,4 @@ Implementation: `supabase/migrations/20261127000000_add_ai_usage_logs.sql`、`li
 - [blood-test-extraction.md](./blood-test-extraction.md)
 - [care-summary.md](./care-summary.md)
 - [../01-requirements/blood-test.md](../01-requirements/blood-test.md#ai-血檢報告辨識)
-- [../01-requirements/report.md](../01-requirements/report.md#ai-回診前照護摘要)
+- [../01-requirements/report.md](../01-requirements/report.md#ai-回診前整理)

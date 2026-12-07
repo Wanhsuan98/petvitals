@@ -10,7 +10,7 @@ app/
 │   └── layout.tsx
 ├── (dashboard)/                     # PWA 應用核心，底部手機導航列 (Tab Bar: 首頁 / 打卡 / 紀錄 / 設定；回診報告入口在首頁卡片與紀錄頁右上角)
 │   ├── layout.tsx
-│   ├── page.tsx                     # 首頁：今日照護（進度、狀態、打卡按鈕）+ 體重卡片 + 捷徑（ADR-013）
+│   ├── page.tsx                     # 首頁：今日照護（進度、狀態、打卡按鈕）+ 目前用藥（ADR-015）+ AI 回診前整理入口（ADR-018）+ 體重卡片 + 捷徑（ADR-013）
 │   ├── loading.tsx                  # 首頁骨架畫面
 │   ├── notifications/
 │   │   ├── page.tsx                 # 待處理協作邀請、本裝置推播與提醒設定入口
@@ -39,9 +39,14 @@ app/
 │       ├── prescriptions/           # 醫囑與用藥清單 + new/、[id]/edit/（刪除在編輯頁）、loading.tsx
 │       ├── caregivers/page.tsx      # 協作者邀請/移除管理頁（永久免費）
 │       └── reminders/page.tsx       # 提醒排程設定頁（永久免費）
+│   ├── care-summary-actions.ts      # AI 回診前整理的 Server Action（在回診報告產生，ADR-018）
+│   ├── care-summary-link.tsx        # 首頁的 AI 回診前整理入口（一列連結到報告 #ai-summary）
 ├── (export)/
 │   └── report/
-│       └── [petId]/page.tsx         # 獸醫回診專用 A4 摘要報告頁 (CSS Print 專用佈局)
+│       └── [petId]/
+│           ├── page.tsx             # 回診報告：上半部「這次回診的重點」（不列印，ADR-019）＋下半部給獸醫的 A4 列印佈局
+│           ├── report-view.tsx
+│           └── visit-highlights-card.tsx  # 「需要留意」卡片，規則在 lib/visit-highlights.ts
 └── api/
     ├── push/                        # 推播訂閱憑證登記/刪除
     │   ├── subscribe/route.ts

@@ -38,6 +38,8 @@ Tests: `lib/clinical.test.ts`
 - SDMA 區間依 IDEXX 檢驗方法訂定，其他廠牌不一定適用。
 - 本提示僅供參考，不構成醫療建議，見 [../99-reference/medical-disclaimer.md](../99-reference/medical-disclaimer.md)。
 
+- 回診報告上半部「需要留意」也用這條規則呈現（`lib/visit-highlights.ts`，[ADR-019](../05-decisions/ADR-019-report-owner-focus-layer.md)）。
+
 ## Related
 
 - 決策：[ADR-006](../05-decisions/ADR-006-stage-review-hint.md)
