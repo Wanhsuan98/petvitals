@@ -1,7 +1,7 @@
 # Care Summary Input
 
 Status: Implemented
-Introduced: 未定（隨 `feat/ai-care-summary` 發版時補上版本號）
+Introduced: v1.2.0
 Implementation: `buildCareSummaryInput()`、`buildTrendMetric()`、`hasEnoughDataForSummary()`（`lib/ai/care-summary-input.ts`）
 Tests: `lib/ai/care-summary-input.test.ts`
 決策：[ADR-010](../05-decisions/ADR-010-ai-blood-test-extraction-and-care-summary.md)、[ADR-018](../05-decisions/ADR-018-care-summary-storage-and-medication-codes.md)

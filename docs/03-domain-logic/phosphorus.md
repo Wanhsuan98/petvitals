@@ -1,7 +1,7 @@
 # Phosphorus Status
 
 Status: Implemented
-Introduced: v1.0.0（下限與四種狀態：未定，見 [ADR-011](../05-decisions/ADR-011-kidney-monitoring-data-model.md) 第 1 階段）
+Introduced: v1.0.0（下限與四種狀態：v1.2.0，見 [ADR-011](../05-decisions/ADR-011-kidney-monitoring-data-model.md) 第 1 階段）
 Implementation: `evaluatePhosphorusStatus()`、`getPhosphorusTarget()` in `lib/clinical.ts`
 Tests: `lib/clinical.test.ts`
 

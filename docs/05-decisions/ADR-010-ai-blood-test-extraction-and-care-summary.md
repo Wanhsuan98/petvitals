@@ -1,7 +1,7 @@
 # ADR-010: 新增 AI 血檢報告辨識與回診前照護摘要，AI 只整理資訊、不做判斷
 
 Status: Accepted（回診前照護摘要的保存與位置由 [ADR-018](./ADR-018-care-summary-storage-and-medication-codes.md) 修改）
-Introduced: 未定（實作完成後補上版本號）
+Introduced: v1.2.0
 
 ## Context
 

@@ -1,7 +1,7 @@
 # Prescription
 
 Status: Implemented
-Introduced: 未定（隨 `feat/medications` 發版時補上版本號）
+Introduced: v1.2.0
 Implementation: `lib/schemas.ts`（`PrescriptionFieldsSchema`、`PrescriptionSchema`、`PrescriptionWriteSchema`）、`lib/data/prescriptions.ts`（讀寫）、`lib/prescriptions.ts`（狀態、排序、顯示文字）、`app/(dashboard)/settings/prescriptions/`（清單、表單、Server Action）、`supabase/migrations/20261204000000_add_prescriptions.sql`
 Tests: `lib/prescriptions.test.ts`、`app/(dashboard)/settings/prescriptions/actions.test.ts`、`app/(dashboard)/settings/prescriptions/prescription-list.test.ts`、`app/(export)/report/[petId]/report-view.test.ts`
 決策：[ADR-015](../05-decisions/ADR-015-prescriptions-and-settings-groups.md)

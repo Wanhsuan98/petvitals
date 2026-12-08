@@ -1,7 +1,7 @@
 # ADR-016: 有多個入口的頁面，返回時回到原本那一頁
 
 Status: Accepted
-Introduced: 未定（隨 `feat/medications` 發版時補上版本號）
+Introduced: v1.2.0
 
 ## Context
 

@@ -1,7 +1,7 @@
 # ADR-013: 首頁與打卡頁改版
 
 Status: Accepted
-Introduced: 未定（隨 `feat/ai-features` 發版時補上版本號）
+Introduced: v1.2.0
 
 ## Context
 

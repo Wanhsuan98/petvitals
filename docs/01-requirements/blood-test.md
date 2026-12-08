@@ -54,8 +54,8 @@ Introduced: v1.2.0
 
 ## AI 血檢報告辨識
 
-Status: Planned
-Introduced: 未定
+Status: Implemented
+Introduced: v1.2.0
 決策：[ADR-010](../05-decisions/ADR-010-ai-blood-test-extraction-and-care-summary.md)
 資料契約：[../02-data-contract/blood-test-extraction.md](../02-data-contract/blood-test-extraction.md)
 
@@ -82,7 +82,8 @@ Introduced: 未定
 ### 使用次數與錯誤狀態
 
 - 每隻貓每天最多 10 次（Asia/Taipei 日期），飼主與協作者共用。按鈕旁顯示「今天還可以辨識 N 次」；用完時按鈕停用，並顯示「今天的辨識次數已用完，請手動輸入或明天再試」。
-- 照片不是血檢報告時，顯示「這張照片看起來不是血檢報告」，並計入次數。
+- 照片不是血檢報告時，顯示「這張照片看起來不是血檢報告，請重新拍攝」，並計入次數。
+- AI 拒絕處理這張照片時，顯示「目前無法辨識這張照片，請手動輸入」，並計入次數。
 - 辨識失敗（逾時、服務異常）時，顯示「辨識失敗，請再試一次或手動輸入」，**不計入**次數。AI 有回應但格式不正確時，顯示同樣的訊息，但計入次數（AI 服務已經處理並收費）。
 - 不論成功或失敗，每天的總嘗試次數最多 30 次（見 [ai-usage-log.md](../02-data-contract/ai-usage-log.md)），超過後顯示與次數用完相同的訊息。
 - 離線時按鈕停用，並提示需要網路連線（與打卡相同，見 [../04-architecture/pwa.md](../04-architecture/pwa.md)）。

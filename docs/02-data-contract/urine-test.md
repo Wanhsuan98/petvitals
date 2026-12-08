@@ -1,7 +1,7 @@
 # UrineTest
 
 Status: Implemented
-Introduced: 未定（隨 `feat/ai-features` 發版時補上版本號）
+Introduced: v1.2.0
 Implementation: `lib/schemas.ts`（`UrineTestFieldsSchema`、`UrineTestSchema`、`UrineTestWriteSchema`）、`lib/data/urine-tests.ts`（讀寫）、`lib/urine-test.ts`（顯示文字）、`app/(dashboard)/records/urine-tests/`（表單、Server Action）、`supabase/migrations/20261203000000_add_urine_tests.sql`
 Tests: `lib/urine-test.test.ts`、`app/(dashboard)/records/urine-tests/actions.test.ts`、`app/(dashboard)/records/records-client.test.ts`
 決策：[ADR-011](../05-decisions/ADR-011-kidney-monitoring-data-model.md) 決策 7、第 3b 步
