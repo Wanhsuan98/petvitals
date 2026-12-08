@@ -1,7 +1,7 @@
 # IRIS Substage Reference（子分期參考）
 
 Status: Implemented
-Introduced: 未定（隨 `feat/iris-substaging` 發版時補上版本號）
+Introduced: v1.2.0
 Implementation: `lib/iris-substage.ts`（區間與摘要）、`app/(dashboard)/records/substage-panels.tsx`（說明區塊）
 Tests: `lib/iris-substage.test.ts`、`app/(dashboard)/records/records-pages.test.ts`
 決策：[ADR-011](../05-decisions/ADR-011-kidney-monitoring-data-model.md) 決策 7 與第 3c 步

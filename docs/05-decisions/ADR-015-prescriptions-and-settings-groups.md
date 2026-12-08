@@ -1,7 +1,7 @@
 # ADR-015: 醫囑與用藥清單，設定頁改成分組清單
 
 Status: Accepted
-Introduced: 未定（隨 `feat/medications` 發版時補上版本號）
+Introduced: v1.2.0
 
 ## Context
 

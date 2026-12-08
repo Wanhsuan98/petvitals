@@ -1,7 +1,7 @@
 # 醫囑與用藥的狀態
 
 Status: Implemented
-Introduced: 未定（隨 `feat/medications` 發版時補上版本號）
+Introduced: v1.2.0
 Implementation: `lib/prescriptions.ts`（`getPrescriptionStatus`、`groupPrescriptions`、`formatPrescriptionPeriod`）
 Tests: `lib/prescriptions.test.ts`
 決策：[ADR-015](../05-decisions/ADR-015-prescriptions-and-settings-groups.md)

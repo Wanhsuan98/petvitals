@@ -1,7 +1,7 @@
 # 血壓紀錄 (Blood Pressure)
 
 Status: Implemented
-Introduced: 未定（隨 `feat/ai-features` 發版時補上版本號）
+Introduced: v1.2.0
 
 ## Purpose
 

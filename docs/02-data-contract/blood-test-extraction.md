@@ -1,7 +1,7 @@
 # BloodTestExtraction
 
 Status: Implemented
-Introduced: 未定（隨 `feat/ai-features` 發版時補上版本號）
+Introduced: v1.2.0
 Implementation: `lib/ai/blood-test-extraction.ts`（Zod schema、`toBloodTestPrefill()`，前後端共用）、`lib/ai/blood-test-extraction-prompt.ts`（system prompt 與 JSON schema，`server-only`，不打包進瀏覽器）、`lib/ai/extract-blood-test.ts`（呼叫 API）、`lib/image-compress.ts`（前端壓縮）、`app/(dashboard)/records/new/extract-actions.ts`（Server Action）
 Tests: `lib/ai/blood-test-extraction.test.ts`、`lib/ai/image-limits.test.ts`、`app/(dashboard)/records/blood-test-prefill-plan.test.ts`（`planPrefill()`：哪些欄位要填）
 決策：[ADR-010](../05-decisions/ADR-010-ai-blood-test-extraction-and-care-summary.md)

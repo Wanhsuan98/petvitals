@@ -1,7 +1,7 @@
 # ADR-012: 紀錄頁改為「摘要頁 + 各類詳細頁」
 
 Status: Accepted
-Introduced: 未定（隨 `feat/ai-features` 發版時補上版本號）
+Introduced: v1.2.0
 
 ## Context
 

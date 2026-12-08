@@ -18,13 +18,19 @@ Last Updated: v1.2.0
 
 決策脈絡見 [ADR-001](../05-decisions/ADR-001-single-cat-mvp.md)。目前不需要動 migration，只需要保留這個路徑不被架構卡死。
 
-## AI 血檢報告辨識與回診前整理（已實作，發版時補上版本號）
+## AI 血檢報告辨識與回診前整理（已實作，v1.2.0）
 
 兩個功能：拍照辨識血檢報告來預填表單、把近 6 個月的照護數據整理成回診前摘要。AI 只做資訊整理，不做判斷，臨床提示仍由現有規則計算。觸發點之一是「2026 法國皇家 AI for Pets 創新徵件計畫」（繳件截止 2027/01/06）。決策與限制見 [ADR-010](../05-decisions/ADR-010-ai-blood-test-extraction-and-care-summary.md)；需求見 [blood-test.md](../01-requirements/blood-test.md#ai-血檢報告辨識)、[report.md](../01-requirements/report.md#ai-回診前整理)，資料契約見 [ai-usage-log.md](../02-data-contract/ai-usage-log.md)、[blood-test-extraction.md](../02-data-contract/blood-test-extraction.md)、[care-summary.md](../02-data-contract/care-summary.md)。
 
-## 完整的腎病追蹤（規劃中，比賽繳件前完成）
+## 完整的腎病追蹤（已實作，v1.2.0）
 
-血檢改成「一次檢驗多筆項目結果」：可以只存部分項目，新增鉀、總鈣、iCa、白蛋白、鈉、氯、TCO₂／HCO₃⁻，並保存原始單位、參考區間、儀器與核對狀態。另外新增尿檢、血壓紀錄，以及 IRIS 子分期的顯示。分四個階段進行，第 1 階段（血磷偏低提示）已完成。決策與分階段計畫見 [ADR-011](../05-decisions/ADR-011-kidney-monitoring-data-model.md)。
+血檢改成「一次檢驗多筆項目結果」：可以只存部分項目，新增鉀、總鈣、iCa、白蛋白、鈉、氯、TCO₂／HCO₃⁻，並保存原始單位、參考區間、儀器與核對狀態。另外新增尿檢、血壓紀錄，以及 IRIS 子分期的顯示。分四個階段進行，四個階段都已完成。決策與分階段計畫見 [ADR-011](../05-decisions/ADR-011-kidney-monitoring-data-model.md)。
+
+## 移除血檢舊欄位與過渡期同步（未排入時程）
+
+ADR-011 第 2 階段把血檢改成 `blood_test_results` 時，為了讓 migration 能比新程式早套用、新程式出問題時也能退回舊程式，`blood_tests` 的舊欄位（BUN、肌酸酐、SDMA、血磷、HCT）先保留一個版本：`save_blood_test` 同時寫新表與舊欄位，舊程式寫入的舊欄位由 trigger `sync_legacy_blood_test_results` 同步到新表（見 `supabase/migrations/20261130000000_add_blood_test_results.sql` 開頭的說明）。
+
+正式站確定不會再退回舊程式後，另開一個 migration 刪除舊欄位、雙寫與 trigger。動手前先確認沒有其他程式還在讀舊欄位，並在本機 Docker 的資料副本演練。
 
 ## LINE 整合（未排入時程）
 

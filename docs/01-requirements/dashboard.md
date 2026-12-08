@@ -20,7 +20,7 @@ Introduced: v1.0.0
 ## 首頁的結構（ADR-013）
 
 Status: Implemented
-Introduced: 未定（隨 `feat/ai-features` 發版時補上版本號）
+Introduced: v1.2.0
 決策：[ADR-013](../05-decisions/ADR-013-home-and-check-in-layout.md)
 
 由上到下：
@@ -40,7 +40,7 @@ Introduced: 未定（隨 `feat/ai-features` 發版時補上版本號）
 ## 紀錄頁的結構（ADR-012）
 
 Status: Implemented
-Introduced: 未定（隨 `feat/ai-features` 發版時補上版本號）
+Introduced: v1.2.0
 決策：[ADR-012](../05-decisions/ADR-012-records-summary-and-detail-pages.md)
 
 - **摘要頁 `/records`**：標題「健康紀錄」，右側「回診報告」「新增血檢」。頂端是體重警報與分期提示（全部資料）。下方分兩區：

@@ -1,7 +1,7 @@
 # BloodPressureReading
 
 Status: Implemented
-Introduced: 未定（隨 `feat/ai-features` 發版時補上版本號）
+Introduced: v1.2.0
 Implementation: `lib/schemas.ts`（`BloodPressureReadingSchema`、`BloodPressureWriteSchema`）、`lib/data/blood-pressure.ts`（讀寫）、`lib/blood-pressure.ts`（顯示文字）、`app/(dashboard)/records/blood-pressure/`（表單、Server Action）、`supabase/migrations/20261202000000_add_blood_pressure_readings.sql`
 Tests: `lib/blood-pressure.test.ts`、`app/(dashboard)/records/blood-pressure/actions.test.ts`、`app/(dashboard)/records/records-client.test.ts`
 決策：[ADR-011](../05-decisions/ADR-011-kidney-monitoring-data-model.md) 決策 7、第 3a 步

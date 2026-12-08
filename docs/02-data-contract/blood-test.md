@@ -1,7 +1,7 @@
 # BloodTest
 
 Status: Implemented
-Introduced: v1.0.0（「一次檢驗 + 多筆項目結果」：未定，見 [ADR-011](../05-decisions/ADR-011-kidney-monitoring-data-model.md) 第 2 階段）
+Introduced: v1.0.0（「一次檢驗 + 多筆項目結果」：v1.2.0，見 [ADR-011](../05-decisions/ADR-011-kidney-monitoring-data-model.md) 第 2 階段）
 Implementation: `lib/schemas.ts`（`BloodTestWriteSchema`、`StoredBloodTestSchema`、`BLOOD_TEST_ANALYTE_SPECS`）、`lib/data/blood-tests.ts`、`lib/blood-test-results.ts`
 Migration: `20261130000000_add_blood_test_results.sql`
 

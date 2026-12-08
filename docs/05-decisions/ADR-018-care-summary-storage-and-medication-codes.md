@@ -1,7 +1,7 @@
 # ADR-018: AI 回診前整理改為保存最新一份，首頁與報告共用；用藥以代號送出
 
 Status: Accepted
-Introduced: 未定（隨 `feat/ai-care-summary` 發版時補上版本號）
+Introduced: v1.2.0
 
 ## Context
 

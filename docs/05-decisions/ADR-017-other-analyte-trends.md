@@ -1,7 +1,7 @@
 # ADR-017: 其他血檢項目的趨勢圖
 
 Status: Accepted
-Introduced: 未定（隨 `feat/analyte-trends` 發版時補上版本號）
+Introduced: v1.2.0
 
 ## Context
 

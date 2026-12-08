@@ -1,7 +1,7 @@
 # 醫囑與用藥 (Prescriptions)
 
 Status: Implemented
-Introduced: 未定（隨 `feat/medications` 發版時補上版本號）
+Introduced: v1.2.0
 決策：[ADR-015](../05-decisions/ADR-015-prescriptions-and-settings-groups.md)
 資料契約：[../02-data-contract/prescription.md](../02-data-contract/prescription.md)
 

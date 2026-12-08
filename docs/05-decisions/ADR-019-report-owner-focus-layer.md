@@ -1,7 +1,7 @@
 # ADR-019: 回診報告分成「這次回診的重點」與「給獸醫的資料」兩層
 
 Status: Accepted
-Introduced: 未定（隨 `feat/ai-care-summary` 發版時補上版本號）
+Introduced: v1.2.0
 
 ## Context
 

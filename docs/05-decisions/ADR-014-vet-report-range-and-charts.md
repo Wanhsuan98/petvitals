@@ -1,7 +1,7 @@
 # ADR-014: 回診報告的資料範圍、趨勢圖與表格上限
 
 Status: Accepted
-Introduced: 未定（隨 `feat/report-redesign` 發版時補上版本號）
+Introduced: v1.2.0
 
 ## Context
 

@@ -29,7 +29,7 @@ Introduced: v1.0.0
 ## 這次回診的重點
 
 Status: Implemented
-Introduced: 未定（隨 `feat/ai-care-summary` 發版時補上版本號）
+Introduced: v1.2.0
 決策：[ADR-019](../05-decisions/ADR-019-report-owner-focus-layer.md)
 
 報告最上方，標題「{貓名} 這次回診的重點」，下方顯示今天日期與目前設定的 IRIS 分期。整區不列印。
@@ -59,7 +59,7 @@ AI 回診前整理的區塊（見下節），放在「需要留意」下方。
 ## AI 回診前整理
 
 Status: Implemented
-Introduced: 未定（隨 `feat/ai-care-summary` 發版時補上版本號）
+Introduced: v1.2.0
 決策：[ADR-010](../05-decisions/ADR-010-ai-blood-test-extraction-and-care-summary.md)、[ADR-018](../05-decisions/ADR-018-care-summary-storage-and-medication-codes.md)
 資料契約：[../02-data-contract/care-summary.md](../02-data-contract/care-summary.md)
 計算邏輯：[../03-domain-logic/care-summary-input.md](../03-domain-logic/care-summary-input.md)
