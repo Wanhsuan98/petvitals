@@ -63,7 +63,7 @@ function SummaryCard({
   return (
     <Link
       href={href}
-      className="flex min-h-20 items-center gap-3 rounded-2xl border bg-card p-4 shadow-[var(--card-shadow)] transition-colors hover:bg-secondary/50"
+      className="flex min-h-20 items-center gap-3 rounded-2xl border bg-card p-4 shadow-[var(--card-shadow)] transition-[background-color,scale] hover:bg-secondary/50 active:scale-[0.99] active:bg-secondary/50"
     >
       <div className="min-w-0 flex-1 space-y-1">
         <div className="flex items-baseline justify-between gap-2 text-sm">
@@ -171,7 +171,9 @@ export function RecordsSummary({
       <div className="flex items-center justify-between gap-2">
         {/* 頁面包含照護趨勢、血檢、血壓與尿檢，標題不只寫「血檢」 */}
         <h1 className="text-xl font-semibold">健康紀錄</h1>
-        <div className="flex gap-2">
+        {/* 按鈕只有 28px 高，用透明的 ::after 把觸控範圍往外撐到約 44px（Apple HIG 建議值），
+            外觀不變；左右各撐 4px，剛好等於兩顆按鈕的間距，不會互相重疊 */}
+        <div className="flex gap-2 [&>*]:relative [&>*]:after:absolute [&>*]:after:-inset-x-1 [&>*]:after:-inset-y-2">
           <Button
             size="sm"
             variant="outline"
