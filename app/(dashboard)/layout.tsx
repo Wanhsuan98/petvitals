@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { ClipboardCheck, FileText, House, Settings } from 'lucide-react'
 
+import { IosTopEdgeFill } from '@/components/ios-top-edge-fill'
 import { isTabActive } from '@/lib/tab-navigation'
 import { cn } from '@/lib/utils'
 
@@ -21,11 +22,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="flex min-h-dvh flex-col">
-      {/* iOS 26 起，加入主畫面的 App 會在狀態列下方畫一層模糊（scroll edge effect），停在頁面最上面時
-          也會蓋到標題。WebKit 只在「畫面頂端中央有固定、不透明、幾乎全寬的元素」時改用它的顏色填色、
-          不畫模糊，網頁沒有其他開關（見 https://github.com/rexdotsh/ios-pwa-top-blur）。
-          高度 16px 剛好蓋在 main 原本的上方留白（p-4）上，版面不變；底色用頁面背景，不能半透明 */}
-      <div aria-hidden="true" className="fixed inset-x-0 top-0 z-40 h-4 bg-background" />
+      <IosTopEdgeFill />
       <main className="flex-1 p-4 pb-24">{children}</main>
       <nav className="fixed inset-x-0 bottom-0 flex gap-1 border-t bg-background/95 px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-sm">
         {TABS.map((tab) => {
@@ -37,7 +34,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               href={tab.href}
               aria-current={isActive ? 'page' : undefined}
               className={cn(
-                'relative flex flex-1 flex-col items-center gap-0.5 rounded-lg py-1.5 text-xs transition-colors',
+                'relative flex flex-1 flex-col items-center gap-0.5 rounded-lg py-1.5 text-xs transition-colors active:bg-muted',
                 isActive ? 'font-semibold text-primary' : 'text-muted-foreground'
               )}
             >

@@ -42,9 +42,13 @@ app/
 │   ├── care-summary-actions.ts      # AI 回診前整理的 Server Action（在回診報告產生，ADR-018）
 │   ├── care-summary-link.tsx        # 首頁的 AI 回診前整理入口（一列連結到報告 #ai-summary）
 ├── (export)/
+│   ├── layout.tsx                   # 只放 iOS 頂端填色（components/ios-top-edge-fill.tsx），報告頁不在底部 Tab 版面內
+│   ├── error.tsx
 │   └── report/
 │       └── [petId]/
 │           ├── page.tsx             # 回診報告：上半部「這次回診的重點」（不列印，ADR-019）＋下半部給獸醫的 A4 列印佈局
+│           ├── loading.tsx          # 骨架畫面＋返回鍵；動態路由有它才會部分預載，點連結會立刻切換
+│           ├── report-back-button.tsx  # 返回鍵，正式頁與骨架共用（standalone 沒有瀏覽器返回鍵）
 │           ├── report-view.tsx
 │           └── visit-highlights-card.tsx  # 「需要留意」卡片，規則在 lib/visit-highlights.ts
 └── api/
@@ -59,7 +63,7 @@ app/
 
 > 返回路徑（[ADR-016](../05-decisions/ADR-016-back-to-origin-navigation.md)）：有多個入口的頁面，入口連結帶 `?from=<來源>`，頁面用 `lib/navigation-origin.ts` 的 `parseOrigin`（只接受該頁的固定入口）與 `originBackHref` 算出返回與儲存後的網址；腎指標、血磷、其他血檢項目頁的「新增血檢」是 client 元件 `records/new-blood-test-link.tsx`，才能帶上目前的時間篩選。血檢報告內頁沿用 `records/report-origin.ts`（ADR-012）。
 
-> `(dashboard)/` 下每個分頁路由都是各自獨立的 Server Component，每次切換分頁都會即時對 Supabase 發查詢；為了避免切換時畫面空白卡頓，每個分頁都補上對應內容形狀的 `loading.tsx` 骨架畫面（v1.2）。
+> `(dashboard)/` 下每個分頁路由都是各自獨立的 Server Component，每次切換分頁都會即時對 Supabase 發查詢；為了避免切換時畫面空白卡頓，每個分頁都補上對應內容形狀的 `loading.tsx` 骨架畫面（v1.2）。回診報告（`(export)/report/[petId]/`）也有骨架：它是動態路由，沒有 `loading.tsx` 時 Next.js 不會預先載入，點連結後畫面要等伺服器整頁畫完才切換，使用者會以為沒點到而重按。骨架上保留返回鍵，standalone 模式下報告載完前也能離開。
 
 ## 通知中心（v1.2）
 

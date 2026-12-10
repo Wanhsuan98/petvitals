@@ -1,7 +1,6 @@
 'use client'
 
 import { ChevronDown } from 'lucide-react'
-import { useRouter } from 'next/navigation'
 import { useMemo, useState, type ReactNode } from 'react'
 
 import { CareSummaryPanel, CareSummaryPrintContent } from '@/components/care-summary-panel'
@@ -51,6 +50,7 @@ import {
   PhosphorusLimitLegend
 } from '@/app/(dashboard)/records/trend-charts'
 
+import { ReportBackButton } from './report-back-button'
 import { VisitHighlightsCard } from './visit-highlights-card'
 
 const RECENT_CARE_WINDOW_DAYS = 14
@@ -138,7 +138,6 @@ export function ReportView({
   serverToday: string
   initialPeriod: ReportPeriod
 }) {
-  const router = useRouter()
   const sortedBloodTests = useMemo(
     () => [...bloodTests].sort(compareBloodTestsChronologically),
     [bloodTests]
@@ -243,18 +242,7 @@ export function ReportView({
   return (
     <div className="mx-auto max-w-4xl space-y-4 p-4 sm:p-6 print:max-w-none print:p-0">
       <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
-        {/* PWA 以 standalone 開啟時沒有瀏覽器返回鍵，報告頁又不在底部 Tab 版面內。
-            從首頁或紀錄頁進來都回到原本的頁面；直接開網址（沒有上一頁）才回紀錄頁 */}
-        <button
-          type="button"
-          onClick={() => {
-            if (window.history.length > 1) router.back()
-            else router.push('/records')
-          }}
-          className="text-sm font-medium text-primary underline-offset-4 hover:underline"
-        >
-          ← 返回
-        </button>
+        <ReportBackButton />
         <h1 className="text-base font-semibold sm:text-lg">回診摘要報告</h1>
         <Button onClick={() => window.print()}>列印 / 匯出 PDF</Button>
       </div>
