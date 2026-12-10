@@ -10,7 +10,9 @@ export default function ReportLoading() {
     <div className="mx-auto max-w-4xl space-y-4 p-4 sm:p-6" aria-busy="true">
       <div className="flex items-center justify-between gap-3">
         <ReportBackButton />
-        <p className="text-base font-semibold sm:text-lg">回診摘要報告</p>
+        {/* 標題跟其他頁的骨架一致用灰塊；只有返回鍵保留可點，因為報告頁沒有底部 Tab，
+            standalone 也沒有瀏覽器返回鍵，返回鍵變骨架就沒有任何方式離開 */}
+        <Skeleton className="h-6 w-28" />
         <Skeleton className="h-8 w-28" />
       </div>
       <Skeleton className="h-5 w-32" />
