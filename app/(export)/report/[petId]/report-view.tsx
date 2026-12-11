@@ -243,7 +243,7 @@ export function ReportView({
     <div className="mx-auto max-w-4xl space-y-4 p-4 sm:p-6 print:max-w-none print:p-0">
       <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         <ReportBackButton />
-        <h1 className="text-base font-semibold sm:text-lg">回診摘要報告</h1>
+        <h1 className="font-heading text-lg font-bold">回診摘要報告</h1>
         <Button onClick={() => window.print()}>列印 / 匯出 PDF</Button>
       </div>
 
